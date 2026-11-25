@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import Link from "next/link";
-import { ChevronDown, ChevronUp, Grid, Sparkles, Check } from "lucide-react";
+import { type ReactNode } from "react";
+import { ChevronDown, ChevronUp, Grid, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export interface CategoryItem {
   id: string;
@@ -16,35 +17,42 @@ export interface CategoryItem {
   };
 }
 
+export type CatalogSort = "newest" | "price_asc" | "price_desc";
+
+const SORT_OPTIONS: { value: CatalogSort; label: string }[] = [
+  { value: "newest", label: "Mới nhất" },
+  { value: "price_asc", label: "Giá thấp" },
+  { value: "price_desc", label: "Giá cao" },
+];
+
 interface CategoryFilterBarProps {
   categories: CategoryItem[];
   activeCategoryId?: string;
-  search?: string;
-  sortBy?: string;
+  onSelectCategory: (categoryId?: string) => void;
+  sortBy: CatalogSort;
+  onSelectSort: (sortBy: CatalogSort) => void;
+  /** Rendered at the end of the sort row (grid/list switch). */
+  trailing?: ReactNode;
 }
 
+/**
+ * Category + sort controls.
+ *
+ * These used to be links that pushed `?categoryId=…&sortBy=…` into the address
+ * bar. They are callbacks now: the catalog keeps its filters in component state,
+ * so the URL stays a clean `/products`.
+ */
 export function CategoryFilterBar({
   categories,
   activeCategoryId,
-  search,
-  sortBy = "newest",
+  onSelectCategory,
+  sortBy,
+  onSelectSort,
+  trailing,
 }: CategoryFilterBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const activeItemRef = useRef<HTMLAnchorElement>(null);
-
-  // Helper to build links preserving search and sortBy
-  const buildUrl = (categoryId?: string, newSort?: string) => {
-    const params = new URLSearchParams();
-    if (categoryId) params.set("categoryId", categoryId);
-    if (search) params.set("search", search);
-    const effectiveSort = newSort !== undefined ? newSort : sortBy;
-    if (effectiveSort && effectiveSort !== "newest") {
-      params.set("sortBy", effectiveSort);
-    }
-    const query = params.toString();
-    return `/products${query ? `?${query}` : ""}`;
-  };
+  const activeItemRef = useRef<HTMLButtonElement>(null);
 
   // Scroll active category into view on initial load or category change
   useEffect(() => {
@@ -54,16 +62,38 @@ export function CategoryFilterBar({
       const containerRect = container.getBoundingClientRect();
       const itemRect = item.getBoundingClientRect();
 
-      if (itemRect.left < containerRect.left || itemRect.right > containerRect.right) {
-        item.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      if (
+        itemRect.left < containerRect.left ||
+        itemRect.right > containerRect.right
+      ) {
+        item.scrollIntoView({
+          behavior: "smooth",
+          inline: "center",
+          block: "nearest",
+        });
       }
     }
   }, [activeCategoryId]);
 
   // Filter out any categories with 0 products
-  const visibleCategories = categories.filter((c) => (c._count?.products ?? 0) > 0);
-  const activeCategory = visibleCategories.find((c) => c.id === activeCategoryId);
-  const totalProductsCount = visibleCategories.reduce((sum, c) => sum + (c._count?.products ?? 0), 0);
+  const visibleCategories = categories.filter(
+    (c) => (c._count?.products ?? 0) > 0,
+  );
+  const activeCategory = visibleCategories.find(
+    (c) => c.id === activeCategoryId,
+  );
+  const totalProductsCount = visibleCategories.reduce(
+    (sum, c) => sum + (c._count?.products ?? 0),
+    0,
+  );
+
+  const pillClass = (isActive: boolean) =>
+    cn(
+      "shrink-0 flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shadow-xs",
+      isActive
+        ? "bg-primary text-primary-foreground shadow-sm"
+        : "border bg-card hover:bg-muted/80 text-muted-foreground hover:text-foreground",
+    );
 
   return (
     <div className="space-y-3">
@@ -76,43 +106,40 @@ export function CategoryFilterBar({
             className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1 flex-1 min-w-0"
           >
             {/* 'Tất cả' Pill */}
-            <Link
+            <button
+              type="button"
               ref={!activeCategoryId ? activeItemRef : undefined}
-              href={buildUrl(undefined)}
-              className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shadow-xs ${
-                !activeCategoryId
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "border bg-card hover:bg-muted/80 text-muted-foreground hover:text-foreground"
-              }`}
+              onClick={() => onSelectCategory(undefined)}
+              className={pillClass(!activeCategoryId)}
             >
               Tất cả
-            </Link>
+            </button>
 
             {/* Category Pills */}
             {visibleCategories.map((c) => {
               const isActive = activeCategoryId === c.id;
               return (
-                <Link
+                <button
+                  type="button"
                   key={c.id}
                   ref={isActive ? activeItemRef : undefined}
-                  href={buildUrl(c.id)}
-                  className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shadow-xs ${
-                    isActive
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "border bg-card hover:bg-muted/80 text-muted-foreground hover:text-foreground"
-                  }`}
+                  onClick={() => onSelectCategory(c.id)}
+                  className={pillClass(isActive)}
                 >
-                  <span>{c.name}</span>
+                  <span className="max-w-[10rem] truncate" title={c.name}>
+                    {c.name}
+                  </span>
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                    className={cn(
+                      "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
                       isActive
                         ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-muted text-muted-foreground"
-                    }`}
+                        : "bg-muted text-muted-foreground",
+                    )}
                   >
                     {c._count.products}
                   </span>
-                </Link>
+                </button>
               );
             })}
           </div>
@@ -124,12 +151,17 @@ export function CategoryFilterBar({
               variant={isExpanded ? "default" : "outline"}
               size="sm"
               onClick={() => setIsExpanded((prev) => !prev)}
-              className={`shrink-0 h-8 text-xs font-semibold gap-1.5 transition-all shadow-xs ${
+              className={cn(
+                "shrink-0 h-8 text-xs font-semibold gap-1.5 transition-all shadow-xs",
                 isExpanded
                   ? "bg-primary text-primary-foreground"
-                  : "border-dashed hover:border-primary text-foreground"
-              }`}
-              title={isExpanded ? "Thu gọn danh mục" : "Xem toàn bộ thể loại sản phẩm"}
+                  : "border-dashed hover:border-primary text-foreground",
+              )}
+              title={
+                isExpanded
+                  ? "Thu gọn danh mục"
+                  : "Xem toàn bộ thể loại sản phẩm"
+              }
             >
               <Grid className="h-3.5 w-3.5" />
               <span>{isExpanded ? "Thu gọn" : "Xem nhiều hơn"}</span>
@@ -142,39 +174,32 @@ export function CategoryFilterBar({
           )}
         </div>
 
-        {/* Sort Options */}
-        <div className="flex items-center gap-1.5 text-xs shrink-0 self-end sm:self-auto">
-          <span className="text-muted-foreground font-medium text-[11px] mr-1">Sắp xếp:</span>
-          <Link
-            href={buildUrl(activeCategoryId, "newest")}
-            className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
-              sortBy === "newest"
-                ? "bg-muted font-bold text-foreground border-foreground/20"
-                : "text-muted-foreground hover:bg-muted/50 border-transparent"
-            }`}
-          >
-            Mới nhất
-          </Link>
-          <Link
-            href={buildUrl(activeCategoryId, "price_asc")}
-            className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
-              sortBy === "price_asc"
-                ? "bg-muted font-bold text-foreground border-foreground/20"
-                : "text-muted-foreground hover:bg-muted/50 border-transparent"
-            }`}
-          >
-            Giá thấp
-          </Link>
-          <Link
-            href={buildUrl(activeCategoryId, "price_desc")}
-            className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
-              sortBy === "price_desc"
-                ? "bg-muted font-bold text-foreground border-foreground/20"
-                : "text-muted-foreground hover:bg-muted/50 border-transparent"
-            }`}
-          >
-            Giá cao
-          </Link>
+        {/* Sort Options + optional trailing control */}
+        <div
+          className={cn(
+            "flex items-center gap-1.5 text-xs shrink-0 self-end sm:self-auto",
+            trailing && "sm:border-l sm:border-border sm:pl-2.5",
+          )}
+        >
+          <span className="text-muted-foreground font-medium text-[11px] mr-1">
+            Sắp xếp:
+          </span>
+          {SORT_OPTIONS.map((option) => (
+            <button
+              type="button"
+              key={option.value}
+              onClick={() => onSelectSort(option.value)}
+              className={cn(
+                "px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors",
+                sortBy === option.value
+                  ? "bg-muted font-bold text-foreground border-foreground/20"
+                  : "text-muted-foreground hover:bg-muted/50 border-transparent",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+          {trailing}
         </div>
       </div>
 
@@ -191,7 +216,11 @@ export function CategoryFilterBar({
               </Badge>
               {activeCategory && (
                 <span className="text-[11px] text-muted-foreground">
-                  (Đang chọn: <strong className="text-primary font-bold">{activeCategory.name}</strong>)
+                  (Đang chọn:{" "}
+                  <strong className="text-primary font-bold">
+                    {activeCategory.name}
+                  </strong>
+                  )
                 </span>
               )}
             </div>
@@ -207,14 +236,18 @@ export function CategoryFilterBar({
           {/* Grid / Multi-row Category Pills */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 pt-1">
             {/* 'Tất cả sản phẩm' Option */}
-            <Link
-              href={buildUrl(undefined)}
-              onClick={() => setIsExpanded(false)}
-              className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all ${
+            <button
+              type="button"
+              onClick={() => {
+                onSelectCategory(undefined);
+                setIsExpanded(false);
+              }}
+              className={cn(
+                "flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all text-left",
                 !activeCategoryId
                   ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
-                  : "bg-background hover:border-primary/50 hover:bg-muted/50 text-foreground"
-              }`}
+                  : "bg-background hover:border-primary/50 hover:bg-muted/50 text-foreground",
+              )}
             >
               <span className="truncate">Tất cả sản phẩm</span>
               {!activeCategoryId ? (
@@ -224,21 +257,25 @@ export function CategoryFilterBar({
                   {totalProductsCount}
                 </span>
               )}
-            </Link>
+            </button>
 
             {/* Individual Categories */}
             {visibleCategories.map((c) => {
               const isActive = activeCategoryId === c.id;
               return (
-                <Link
+                <button
+                  type="button"
                   key={c.id}
-                  href={buildUrl(c.id)}
-                  onClick={() => setIsExpanded(false)}
-                  className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all ${
+                  onClick={() => {
+                    onSelectCategory(c.id);
+                    setIsExpanded(false);
+                  }}
+                  className={cn(
+                    "flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all text-left",
                     isActive
                       ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
-                      : "bg-background hover:border-primary/50 hover:bg-muted/50 text-foreground"
-                  }`}
+                      : "bg-background hover:border-primary/50 hover:bg-muted/50 text-foreground",
+                  )}
                 >
                   <span className="truncate">{c.name}</span>
                   {isActive ? (
@@ -248,7 +285,7 @@ export function CategoryFilterBar({
                       {c._count.products}
                     </span>
                   )}
-                </Link>
+                </button>
               );
             })}
           </div>

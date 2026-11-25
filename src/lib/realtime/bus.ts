@@ -10,12 +10,40 @@ import { EventEmitter } from "node:events";
  */
 
 export type RealtimeEvent =
-  | { type: "product.updated"; productId: string; payload?: Record<string, unknown> }
-  | { type: "product.synced"; supplierId: string; payload?: Record<string, unknown> }
-  | { type: "order.updated"; orderId: string; userId: string; payload?: Record<string, unknown> }
-  | { type: "wallet.updated"; userId: string; payload?: Record<string, unknown> }
-  | { type: "supplier.balance"; supplierId: string; payload?: Record<string, unknown> }
-  | { type: "sync.status"; supplierId: string; payload?: Record<string, unknown> };
+  | {
+      type: "product.updated";
+      productId: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "product.synced";
+      supplierId: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "order.updated";
+      orderId: string;
+      userId: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "wallet.updated";
+      userId: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "supplier.balance";
+      supplierId: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "sync.status";
+      supplierId: string;
+      payload?: Record<string, unknown>;
+    }
+  // A finished "Kiểm tra số dư" run. Run-level, so no supplierId: the payload
+  // carries the run id and its counters.
+  | { type: "balance.check.finished"; payload?: Record<string, unknown> };
 
 export class RealtimeBus {
   private emitter = new EventEmitter();
@@ -35,7 +63,11 @@ export class RealtimeBus {
   }
 
   /** Events are only sent to listeners allowed to see them. */
-  static visibleTo(event: RealtimeEvent, userId: string | null, isAdmin: boolean): boolean {
+  static visibleTo(
+    event: RealtimeEvent,
+    userId: string | null,
+    isAdmin: boolean,
+  ): boolean {
     switch (event.type) {
       case "order.updated":
       case "wallet.updated":
@@ -44,6 +76,7 @@ export class RealtimeBus {
       case "product.synced":
         return true;
       case "supplier.balance":
+      case "balance.check.finished":
       case "sync.status":
         return isAdmin;
       default:

@@ -5,6 +5,13 @@ import { d, computeSellingPrice } from "@/lib/utils/money";
 import { invalidateProductCache } from "@/lib/cache/cache";
 import { pushEvent } from "@/lib/realtime/bus";
 import { ConflictError, SupplierUnavailableError } from "@/lib/utils/errors";
+import {
+  deactivationRatioFromEnv,
+  evaluateDeactivationGuard,
+  minCatalogSizeFromEnv,
+} from "@/lib/utils/catalog-guard";
+import { sendAdminAlert } from "@/lib/services/notification.service";
+import { refreshSupplierBalance } from "@/lib/services/supplier-balance.service";
 import { ProductStatus } from "@prisma/client";
 import { scheduleNextSync } from "@/lib/jobs/sync-settings";
 
@@ -37,65 +44,32 @@ function slugify(text: string): string {
 }
 
 export async function testSupplierConnection(supplierId: string) {
-  const { supplier, adapter, context } = await resolveSupplier(supplierId);
+  const outcome = await refreshSupplierBalance(supplierId, {
+    force: true,
+    ignoreBreaker: true,
+    probeConnection: true,
+  });
 
-  try {
-    const profile = await adapter.getProfile(context);
-
-    // Sync live balance to SupplierBalance if available
-    if (profile && profile.balance !== undefined && profile.balance !== null) {
-      await prisma.supplierBalance.upsert({
-        where: { supplierId },
-        create: {
-          supplierId,
-          balance: d(profile.balance).toFixed(2),
-          balanceType: "ACTUAL",
-          lastUpdatedAt: new Date(),
-          lastVerifiedAt: new Date(),
-        },
-        update: {
-          balance: d(profile.balance).toFixed(2),
-          balanceType: "ACTUAL",
-          lastUpdatedAt: new Date(),
-          lastVerifiedAt: new Date(),
-        },
-      });
-    }
-
-    await prisma.supplier.update({
-      where: { id: supplierId },
-      data: {
-        connectionStatus: "CONNECTED",
-        connectionError: null,
-        lastCheckedAt: new Date(),
-      },
-    });
-
-    return {
-      connected: true,
-      profile,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Lỗi không xác định khi kết nối";
-    await prisma.supplier.update({
-      where: { id: supplierId },
-      data: {
-        connectionStatus: "ERROR",
-        connectionError: message,
-        lastCheckedAt: new Date(),
-      },
-    });
-
-    throw new SupplierUnavailableError(`Kết nối nhà cung cấp thất bại: ${message}`);
+  if (outcome.status === "FAILED") {
+    throw new SupplierUnavailableError(
+      `Kết nối nhà cung cấp thất bại: ${outcome.error ?? "lỗi không xác định"}`,
+    );
   }
+
+  return {
+    connected: true,
+    profile: outcome.profile ?? null,
+  };
 }
 
 export async function syncSupplierProducts(
   supplierId: string,
-  trigger: "MANUAL" | "SCHEDULED" | "WEBHOOK" = "MANUAL"
+  trigger: "MANUAL" | "SCHEDULED" | "WEBHOOK" = "MANUAL",
 ): Promise<SyncResult> {
   if (activeSyncLocks.has(supplierId)) {
-    throw new ConflictError("Tiến trình đồng bộ cho nhà cung cấp này đang chạy");
+    throw new ConflictError(
+      "Tiến trình đồng bộ cho nhà cung cấp này đang chạy",
+    );
   }
 
   activeSyncLocks.add(supplierId);
@@ -116,7 +90,11 @@ export async function syncSupplierProducts(
     if (adapter.supportsBalance) {
       try {
         const profile = await adapter.getProfile(context);
-        if (profile && profile.balance !== undefined && profile.balance !== null) {
+        if (
+          profile &&
+          profile.balance !== undefined &&
+          profile.balance !== null
+        ) {
           await prisma.supplierBalance.upsert({
             where: { supplierId },
             create: {
@@ -135,7 +113,10 @@ export async function syncSupplierProducts(
           });
         }
       } catch (e) {
-        logger.warn({ err: e, supplierId }, "Failed to fetch live balance during sync");
+        logger.warn(
+          { err: e, supplierId },
+          "Failed to fetch live balance during sync",
+        );
       }
     }
 
@@ -192,9 +173,13 @@ export async function syncSupplierProducts(
         });
 
         const previousCost = existingSp ? existingSp.supplierCost : null;
-        const isPriceChanged = previousCost !== null && !d(previousCost.toString()).equals(costDecimal);
+        const isPriceChanged =
+          previousCost !== null &&
+          !d(previousCost.toString()).equals(costDecimal);
 
-        const internalCategoryId = item.categoryId ? categoryIdMap.get(item.categoryId) ?? null : null;
+        const internalCategoryId = item.categoryId
+          ? (categoryIdMap.get(item.categoryId) ?? null)
+          : null;
 
         // Explicit stock 0 from supplier = out of stock → hide on storefront.
         // null stock means the supplier does not expose inventory — do not invent OOS.
@@ -202,7 +187,8 @@ export async function syncSupplierProducts(
         const isOutOfStock = item.stock !== null && item.stock <= 0;
         const normalizedStatus: ProductStatus =
           item.isActive && !isOutOfStock ? "ACTIVE" : "INACTIVE";
-        const mappingActive = isSupplierActive && item.isActive && !isOutOfStock;
+        const mappingActive =
+          isSupplierActive && item.isActive && !isOutOfStock;
 
         const sp = await prisma.supplierProduct.upsert({
           where: {
@@ -267,7 +253,9 @@ export async function syncSupplierProducts(
           // Check if product with slug exists or create
           const baseSlug = slugify(item.name);
           let candidateSlug = baseSlug || `product-${sp.supplierProductId}`;
-          const existingBySlug = await prisma.product.findUnique({ where: { slug: candidateSlug } });
+          const existingBySlug = await prisma.product.findUnique({
+            where: { slug: candidateSlug },
+          });
           if (existingBySlug) {
             candidateSlug = `${candidateSlug}-${sp.supplierProductId.toLowerCase().slice(-6)}`;
           }
@@ -275,7 +263,7 @@ export async function syncSupplierProducts(
           const calculatedSelling = computeSellingPrice(
             costDecimal,
             supplier.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
-            supplier.profitValue.toString()
+            supplier.profitValue.toString(),
           );
 
           product = await prisma.product.create({
@@ -330,12 +318,13 @@ export async function syncSupplierProducts(
 
           // Mirror content + cost onto the internal product. MANUAL pricing is never overwritten.
           let newSellingPrice = d(product.sellingPrice.toString());
-          const shouldReprice = product.pricingMode === "AUTO" && isPriceChanged;
+          const shouldReprice =
+            product.pricingMode === "AUTO" && isPriceChanged;
           if (shouldReprice) {
             newSellingPrice = computeSellingPrice(
               costDecimal,
               product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
-              product.profitValue.toString()
+              product.profitValue.toString(),
             );
 
             await prisma.productPriceHistory.create({
@@ -357,7 +346,7 @@ export async function syncSupplierProducts(
             newSellingPrice = computeSellingPrice(
               costDecimal,
               product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
-              product.profitValue.toString()
+              product.profitValue.toString(),
             );
           }
 
@@ -370,7 +359,10 @@ export async function syncSupplierProducts(
               image: item.image ?? undefined,
               categoryId: internalCategoryId ?? undefined,
               supplierCost: costDecimal.toFixed(2),
-              sellingPrice: product.pricingMode === "AUTO" ? newSellingPrice.toFixed(2) : undefined,
+              sellingPrice:
+                product.pricingMode === "AUTO"
+                  ? newSellingPrice.toFixed(2)
+                  : undefined,
               stock: item.stock,
               status: shouldStayHidden ? "INACTIVE" : normalizedStatus,
               isHidden: shouldStayHidden,
@@ -379,13 +371,20 @@ export async function syncSupplierProducts(
           });
         }
       } catch (itemErr) {
-        logger.error({ err: itemErr, productId: item.supplierProductId }, "Error syncing product item");
+        logger.error(
+          { err: itemErr, productId: item.supplierProductId },
+          "Error syncing product item",
+        );
         failedProducts++;
       }
     }
 
     // 4. Mark missing sources as stale and stop selling through them.
     // Do not invent "out of stock" — only deactivate the vanished source mapping.
+    // A truncated supplier response looks exactly like "the whole catalogue was
+    // deleted", so a mass disappearance is refused and left for a human instead.
+    let catalogAnomaly: string | null = null;
+
     if (seenSupplierProductIds.size > 0) {
       const vanished = await prisma.supplierProduct.findMany({
         where: {
@@ -396,7 +395,55 @@ export async function syncSupplierProducts(
         select: { id: true },
       });
 
-      if (vanished.length > 0) {
+      const guard = evaluateDeactivationGuard({
+        total: result.products.length,
+        vanished: vanished.length,
+        maxRatio: deactivationRatioFromEnv(),
+        minCatalogSize: minCatalogSizeFromEnv(),
+      });
+
+      if (guard.skip && guard.reason) {
+        catalogAnomaly = guard.reason;
+        logger.error(
+          {
+            supplierId,
+            total: result.products.length,
+            vanished: vanished.length,
+            ratio: guard.ratio,
+          },
+          "Sync refused to deactivate a mass of products",
+        );
+
+        // Daily dedupe: a supplier that keeps returning a truncated page must not
+        // mail the admin on every cycle.
+        try {
+          await sendAdminAlert({
+            supplierId,
+            type: "SUPPLIER_CATALOG_ANOMALY",
+            subject: `[CẢNH BÁO] Đồng bộ ${supplier.name} có thể trả thiếu dữ liệu`,
+            body: [
+              "Kính gửi Admin,",
+              "",
+              `Lần đồng bộ vừa rồi của nhà cung cấp ${supplier.name} chỉ trả về ${result.products.length} sản phẩm,`,
+              `trong khi ${vanished.length} SKU đang có đã biến mất khỏi phản hồi.`,
+              "",
+              `Chi tiết: ${guard.reason}`,
+              "",
+              "Hệ thống đã BỎ QUA việc tạm ngừng các SKU này để tránh làm trống gian hàng.",
+              "Vui lòng kiểm tra API nhà cung cấp rồi chạy lại đồng bộ thủ công.",
+              "",
+              "Trân trọng,",
+              "Hệ thống",
+            ].join("\n"),
+            dedupeKey: `catalog-anomaly-${supplierId}-${Math.floor(Date.now() / 86_400_000)}`,
+          });
+        } catch (alertErr) {
+          logger.error(
+            { err: alertErr, supplierId },
+            "Could not send catalogue anomaly alert",
+          );
+        }
+      } else if (vanished.length > 0) {
         const vanishedIds = vanished.map((v) => v.id);
 
         await prisma.supplierProduct.updateMany({
@@ -433,8 +480,9 @@ export async function syncSupplierProducts(
     }
 
     const durationMs = Date.now() - startedAt;
-    const syncStatus =
-      failedProducts > 0 && newProducts + updatedProducts === 0
+    const syncStatus = catalogAnomaly
+      ? "PARTIAL"
+      : failedProducts > 0 && newProducts + updatedProducts === 0
         ? "FAILED"
         : failedProducts > 0
           ? "PARTIAL"
@@ -451,6 +499,7 @@ export async function syncSupplierProducts(
         deactivatedProducts,
         failedProducts,
         durationMs,
+        error: catalogAnomaly ?? undefined,
         finishedAt: new Date(),
       },
     });
@@ -496,10 +545,12 @@ export async function syncSupplierProducts(
       failedProducts,
       durationMs,
       status: syncStatus,
+      error: catalogAnomaly ?? undefined,
     };
   } catch (error) {
     const durationMs = Date.now() - startedAt;
-    const errorMsg = error instanceof Error ? error.message : "Đồng bộ thất bại";
+    const errorMsg =
+      error instanceof Error ? error.message : "Đồng bộ thất bại";
 
     await prisma.supplierSyncLog.update({
       where: { id: syncLog.id },
@@ -532,4 +583,3 @@ export async function syncSupplierProducts(
     activeSyncLocks.delete(supplierId);
   }
 }
-

@@ -53,12 +53,6 @@ export function Header() {
           </Link>
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
             <Link href="/" className="transition-colors hover:text-primary">
-              Trang chủ
-            </Link>
-            <Link
-              href="/products"
-              className="transition-colors hover:text-primary"
-            >
               Sản phẩm
             </Link>
             <Link

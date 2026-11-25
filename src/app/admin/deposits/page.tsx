@@ -29,6 +29,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { toast } from "sonner";
 
 export default function AdminDepositsPage() {
@@ -37,12 +38,15 @@ export default function AdminDepositsPage() {
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   const filtersRef = useRef({
     page: 1,
+    pageSize: 15,
     statusFilter: "ALL",
     search: "",
   });
@@ -50,10 +54,11 @@ export default function AdminDepositsPage() {
   useEffect(() => {
     filtersRef.current = {
       page,
+      pageSize,
       statusFilter,
       search,
     };
-  }, [page, statusFilter, search]);
+  }, [page, pageSize, statusFilter, search]);
 
   // View Detail State
   const [selectedDeposit, setSelectedDeposit] = useState<any>(null);
@@ -89,7 +94,7 @@ export default function AdminDepositsPage() {
       try {
         const params = new URLSearchParams({
           page: activeFilters.page.toString(),
-          limit: "15",
+          limit: activeFilters.pageSize.toString(),
           status: activeFilters.statusFilter,
         });
         if (activeFilters.search.trim()) {
@@ -102,6 +107,7 @@ export default function AdminDepositsPage() {
           setDeposits(json.data?.items || []);
           setSummary(json.data?.summary || {});
           setTotalPages(json.data?.pagination?.totalPages || 1);
+          setTotal(json.data?.pagination?.total || 0);
         } else {
           toast.error(
             json.error?.message || "Không thể tải danh sách nạp tiền",
@@ -545,41 +551,23 @@ export default function AdminDepositsPage() {
         )}
 
         {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between p-3 border-t bg-muted/20 text-xs">
-            <span className="text-muted-foreground">
-              Trang {page} / {totalPages}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const newPage = Math.max(1, page - 1);
-                  setPage(newPage);
-                  fetchDeposits({ filters: { page: newPage } });
-                }}
-                disabled={page <= 1}
-                className="h-7 text-xs cursor-pointer"
-              >
-                Trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const newPage = Math.min(totalPages, page + 1);
-                  setPage(newPage);
-                  fetchDeposits({ filters: { page: newPage } });
-                }}
-                disabled={page >= totalPages}
-                className="h-7 text-xs cursor-pointer"
-              >
-                Sau
-              </Button>
-            </div>
-          </div>
-        )}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          loading={loading || isRefreshing}
+          itemLabel="giao dịch nạp"
+          onPageChange={(next) => {
+            setPage(next);
+            fetchDeposits({ filters: { page: next } });
+          }}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+            fetchDeposits({ filters: { page: 1, pageSize: size } });
+          }}
+        />
       </div>
 
       {/* View Deposit Detail Dialog */}

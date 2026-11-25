@@ -1,10 +1,26 @@
 import { prisma } from "@/lib/utils/db";
-import { getOrCreateWallet, creditWallet } from "@/lib/wallet/wallet.service";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { getOrCreateWallet, creditWalletTx } from "@/lib/wallet/wallet.service";
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from "@/lib/utils/errors";
 import { realtimeBus } from "@/lib/realtime/bus";
+import { sendAdminAlert } from "@/lib/services/notification.service";
+import {
+  classifyDepositAmount,
+  describeDepositMismatch,
+  describeDepositRange,
+  isDepositAmountInRange,
+} from "@/lib/utils/deposit-amount";
 import logger from "@/lib/utils/logger";
 import { d } from "@/lib/utils/money";
 import crypto from "crypto";
+
+/** Deterministic per deposit, so a replay can never credit the same NAP twice. */
+export function depositIdempotencyKey(paymentTransactionId: string): string {
+  return `deposit-${paymentTransactionId}`;
+}
 
 export interface DepositIntentResult {
   transactionId: string;
@@ -23,20 +39,23 @@ function generatePaymentCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "NAP";
   for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
+    code += chars.charAt(crypto.randomInt(chars.length));
   }
   return code;
 }
 
 export async function createDepositIntent(
   userId: string,
-  amount: number
+  amount: number,
 ): Promise<DepositIntentResult> {
-  if (!Number.isFinite(amount) || amount < 10_000 || amount > 100_000_000) {
-    throw new ValidationError("Số tiền nạp tối thiểu 10.000 VNĐ và tối đa 100.000.000 VNĐ");
+  if (!isDepositAmountInRange(amount)) {
+    throw new ValidationError(
+      `Số tiền nạp phải trong khoảng ${describeDepositRange()}`,
+    );
   }
 
-  // Tự động hủy các giao dịch PENDING cũ của user nếu đã quá hạn 5 phút
+  // Đóng các ý định nạp đã quá hạn. Trạng thái EXPIRED (không phải CANCELLED):
+  // không ai hủy, khách chỉ không chuyển khoản trong thời hạn.
   await prisma.paymentTransaction.updateMany({
     where: {
       userId,
@@ -44,7 +63,7 @@ export async function createDepositIntent(
       expiresAt: { lt: new Date() },
     },
     data: {
-      status: "CANCELLED",
+      status: "EXPIRED",
       failureReason: "Quá thời hạn 5 phút (Tự động hủy)",
     },
   });
@@ -53,15 +72,20 @@ export async function createDepositIntent(
 
   // Generate unique payment code
   let paymentCode = generatePaymentCode();
-  let exists = await prisma.paymentTransaction.findUnique({ where: { paymentCode } });
+  let exists = await prisma.paymentTransaction.findUnique({
+    where: { paymentCode },
+  });
   while (exists) {
     paymentCode = generatePaymentCode();
-    exists = await prisma.paymentTransaction.findUnique({ where: { paymentCode } });
+    exists = await prisma.paymentTransaction.findUnique({
+      where: { paymentCode },
+    });
   }
 
   const bankBin = process.env.VIETQR_BANK_BIN || "970422";
   const accountNumber = process.env.VIETQR_BANK_ACCOUNT_NUMBER || "0000000000";
-  const accountName = process.env.VIETQR_BANK_ACCOUNT_NAME || "MARKETPLACE ADMIN";
+  const accountName =
+    process.env.VIETQR_BANK_ACCOUNT_NAME || "MARKETPLACE ADMIN";
 
   // Thời hạn nạp tiền: đúng 5 phút
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -80,7 +104,7 @@ export async function createDepositIntent(
   });
 
   const qrUrl = `https://img.vietqr.io/image/${bankBin}-${accountNumber}-compact2.png?amount=${amount}&addInfo=${paymentCode}&accountName=${encodeURIComponent(
-    accountName
+    accountName,
   )}`;
 
   return {
@@ -97,8 +121,13 @@ export async function createDepositIntent(
   };
 }
 
-export async function processPaymentWebhook(payload: Record<string, any>, signature?: string) {
-  const webhookId = String(payload.id || payload.transactionId || crypto.randomUUID());
+export async function processPaymentWebhook(
+  payload: Record<string, any>,
+  signature?: string,
+) {
+  const webhookId = String(
+    payload.id || payload.transactionId || crypto.randomUUID(),
+  );
   const gatewayName = "SEPAY";
 
   // Check if webhook already processed
@@ -136,19 +165,29 @@ export async function processPaymentWebhook(payload: Record<string, any>, signat
 
   // 1. Ignore if transaction is money out (transferType !== "in")
   if (payload.transferType && payload.transferType !== "in") {
-    logger.info({ transferType: payload.transferType }, "SePay webhook skipped: transaction is not incoming transfer");
-    return { success: false, reason: "Giao dịch không phải tiền vào (transferType !== 'in')" };
+    logger.info(
+      { transferType: payload.transferType },
+      "SePay webhook skipped: transaction is not incoming transfer",
+    );
+    return {
+      success: false,
+      reason: "Giao dịch không phải tiền vào (transferType !== 'in')",
+    };
   }
 
   // 2. Extract transfer amount
   const transferAmount = Number(payload.transferAmount || payload.amount || 0);
   if (transferAmount <= 0) {
-    logger.warn({ payload }, "SePay webhook received with non-positive transferAmount");
+    logger.warn(
+      { payload },
+      "SePay webhook received with non-positive transferAmount",
+    );
     return { success: false, reason: "Số tiền chuyển khoản không hợp lệ" };
   }
 
   // 3. Search for NAPXXXXXX code: check direct code from SePay first, then parse content / description
-  const directCode = typeof payload.code === "string" ? payload.code.trim().toUpperCase() : "";
+  const directCode =
+    typeof payload.code === "string" ? payload.code.trim().toUpperCase() : "";
   let paymentCode = directCode.match(/^NAP[A-Z0-9]{6}$/i) ? directCode : "";
 
   if (!paymentCode) {
@@ -161,10 +200,16 @@ export async function processPaymentWebhook(payload: Record<string, any>, signat
 
   if (!paymentCode) {
     const content = String(payload.content || payload.description || "");
-    logger.warn({ content }, "Payment webhook received without matching NAP code");
+    logger.warn(
+      { content },
+      "Payment webhook received without matching NAP code",
+    );
     await prisma.paymentWebhook.update({
       where: { gatewayName_webhookId: { gatewayName, webhookId } },
-      data: { status: "IGNORED", error: "Không tìm thấy mã nạp tiền NAP trong nội dung chuyển khoản" },
+      data: {
+        status: "IGNORED",
+        error: "Không tìm thấy mã nạp tiền NAP trong nội dung chuyển khoản",
+      },
     });
     return { success: false, reason: "No payment code found" };
   }
@@ -177,7 +222,10 @@ export async function processPaymentWebhook(payload: Record<string, any>, signat
     logger.warn({ paymentCode }, "Payment transaction not found for code");
     await prisma.paymentWebhook.update({
       where: { gatewayName_webhookId: { gatewayName, webhookId } },
-      data: { status: "IGNORED", error: `Không tìm thấy giao dịch nạp tiền cho mã ${paymentCode}` },
+      data: {
+        status: "IGNORED",
+        error: `Không tìm thấy giao dịch nạp tiền cho mã ${paymentCode}`,
+      },
     });
     return { success: false, reason: "Transaction not found" };
   }
@@ -190,10 +238,57 @@ export async function processPaymentWebhook(payload: Record<string, any>, signat
     return { success: true, message: "Transaction already verified" };
   }
 
-  // Credit customer wallet with idempotency
-  await prisma.$transaction(async (tx) => {
-    await tx.paymentTransaction.update({
-      where: { id: paymentTxn.id },
+  // The intent states the amount the customer was asked to transfer. Paying a
+  // different amount still moves real money into the account, so it is credited
+  // — but it must be visible instead of passing as a normal deposit.
+  const amountStatus = classifyDepositAmount(
+    paymentTxn.amount.toString(),
+    transferAmount,
+  );
+  const mismatchNote =
+    amountStatus === "MATCH"
+      ? null
+      : describeDepositMismatch(
+          amountStatus,
+          paymentTxn.amount.toString(),
+          String(transferAmount),
+        );
+
+  // A transfer that arrives after the intent expired (or was cancelled) is still
+  // real money from this customer, so it is credited; the log keeps the timing
+  // visible for support when the customer complains about the expired QR.
+  if (paymentTxn.status === "EXPIRED" || paymentTxn.status === "CANCELLED") {
+    logger.warn(
+      {
+        paymentCode,
+        intentStatus: paymentTxn.status,
+        expiresAt: paymentTxn.expiresAt,
+      },
+      "Late transfer arrived for a closed deposit intent; crediting the received amount",
+    );
+  }
+
+  // Marking the deposit VERIFIED and crediting the wallet MUST commit together.
+  // Splitting them let a failure in the credit step leave a deposit that the
+  // gateway considers settled while the customer wallet never received it — and
+  // every retry then short-circuited on `processed: true`, so it never healed.
+  //
+  // Both state changes are conditional updates, which serve as compare-and-set:
+  // two webhooks (or a duplicate with a different provider id) can only win once.
+  const settlement = await prisma.$transaction(async (tx) => {
+    const claimedWebhook = await tx.paymentWebhook.updateMany({
+      where: { gatewayName, webhookId, processed: false },
+      data: { processed: true, processedAt: new Date(), status: "PROCESSED" },
+    });
+    if (claimedWebhook.count === 0) {
+      return {
+        credited: false as const,
+        reason: "Webhook đã được xử lý trước đó",
+      };
+    }
+
+    const verifiedDeposit = await tx.paymentTransaction.updateMany({
+      where: { id: paymentTxn.id, status: { not: "VERIFIED" } },
       data: {
         status: "VERIFIED",
         receivedAmount: d(transferAmount).toFixed(2),
@@ -204,39 +299,112 @@ export async function processPaymentWebhook(payload: Record<string, any>, signat
       },
     });
 
-    await tx.paymentWebhook.update({
-      where: { gatewayName_webhookId: { gatewayName, webhookId } },
-      data: {
-        processed: true,
-        processedAt: new Date(),
-        status: "PROCESSED",
-      },
+    if (verifiedDeposit.count === 0) {
+      await tx.paymentWebhook.update({
+        where: { gatewayName_webhookId: { gatewayName, webhookId } },
+        data: { status: "ALREADY_VERIFIED" },
+      });
+      return {
+        credited: false as const,
+        reason: "Giao dịch đã được xác nhận trước đó",
+      };
+    }
+
+    const wallet = await creditWalletTx(tx, {
+      userId: paymentTxn.userId,
+      amount: d(transferAmount),
+      transactionType: "DEPOSIT",
+      referenceId: paymentTxn.id,
+      idempotencyKey: depositIdempotencyKey(paymentTxn.id),
+      description: `Nạp tiền qua VietQR (${paymentCode})`,
     });
+
+    if (mismatchNote) {
+      await tx.paymentWebhook.update({
+        where: { gatewayName_webhookId: { gatewayName, webhookId } },
+        data: { status: "PROCESSED_AMOUNT_MISMATCH", error: mismatchNote },
+      });
+    }
+
+    return {
+      credited: true as const,
+      availableBalance: wallet.availableBalance,
+    };
   });
 
-  // Credit wallet through wallet service
-  await creditWallet({
-    userId: paymentTxn.userId,
-    amount: d(transferAmount),
-    transactionType: "DEPOSIT",
-    referenceId: paymentTxn.id,
-    idempotencyKey: `webhook-${gatewayName}-${webhookId}`,
-    description: `Nạp tiền qua VietQR (${paymentCode})`,
-  });
+  if (!settlement.credited) {
+    logger.info(
+      { webhookId, paymentCode, reason: settlement.reason },
+      "Payment webhook matched a deposit that was already settled",
+    );
+    return { success: true, message: settlement.reason };
+  }
 
   realtimeBus.publish({
     type: "wallet.updated",
     userId: paymentTxn.userId,
-    payload: { amount: transferAmount, paymentCode },
+    payload: {
+      amount: transferAmount,
+      paymentCode,
+      availableBalance: settlement.availableBalance,
+    },
   });
 
-  return { success: true, paymentCode, amount: transferAmount };
+  // A wrong-amount transfer is still real money, so it is credited; the alert is
+  // what turns a silent discrepancy into something an operator can refund or
+  // chase. Deduplicated per deposit, so a webhook retry cannot spam the mailbox.
+  if (mismatchNote) {
+    logger.warn(
+      {
+        webhookId,
+        paymentCode,
+        amountStatus,
+        expected: paymentTxn.amount.toString(),
+        received: transferAmount,
+      },
+      "Deposit settled with an amount that does not match the intent",
+    );
+
+    try {
+      await sendAdminAlert({
+        type: "DEPOSIT_AMOUNT_MISMATCH",
+        subject: `[CẢNH BÁO] Nạp tiền ${paymentCode} lệch số tiền`,
+        body: [
+          "Kính gửi Admin,",
+          "",
+          `Mã nạp: ${paymentCode}`,
+          `Số tiền yêu cầu: ${d(paymentTxn.amount).toFixed(2)}đ`,
+          `Số tiền thực nhận: ${d(transferAmount).toFixed(2)}đ`,
+          `Chênh lệch: ${mismatchNote}`,
+          "",
+          "Hệ thống đã cộng đúng số tiền thực nhận vào ví của khách.",
+          "Vui lòng kiểm tra sao kê và liên hệ khách nếu cần thu thêm hoặc hoàn phần chênh lệch.",
+          "",
+          "Trân trọng,",
+          "Hệ thống",
+        ].join("\n"),
+        dedupeKey: `deposit-mismatch-${paymentTxn.id}`,
+      });
+    } catch (err) {
+      logger.error(
+        { err, paymentCode },
+        "Could not send deposit amount mismatch alert",
+      );
+    }
+  }
+
+  return {
+    success: true,
+    paymentCode,
+    amount: transferAmount,
+    amountStatus,
+  };
 }
 
 export async function cancelDepositIntent(
   userId: string,
   identifier: string,
-  reason: string = "Quá thời hạn 5 phút (Tự động hủy)"
+  reason: string = "Quá thời hạn 5 phút (Tự động hủy)",
 ) {
   const txn = await prisma.paymentTransaction.findFirst({
     where: {
@@ -279,4 +447,3 @@ export async function cancelDepositIntent(
     message: "Đã hủy giao dịch nạp tiền",
   };
 }
-

@@ -7,7 +7,14 @@ import { useAuth } from "@/components/auth/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { Loader2, Lock, Mail, ArrowRight, ShieldCheck, ArrowLeft } from "lucide-react";
+import {
+  Loader2,
+  Lock,
+  Mail,
+  ArrowRight,
+  ShieldCheck,
+  ArrowLeft,
+} from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,9 +35,14 @@ export default function LoginPage() {
 
     if (next) {
       router.push(next);
-    } else if (loggedUser?.role === "ADMIN" || loggedUser?.role === "SUPERADMIN") {
+    } else if (
+      loggedUser?.role === "ADMIN" ||
+      loggedUser?.role === "SUPERADMIN"
+    ) {
       router.push("/admin");
     } else {
+      // Customers land on the catalog: it is the home page, and buying is the
+      // only thing they came for.
       router.push("/");
     }
   };
@@ -63,7 +75,9 @@ export default function LoginPage() {
         }
         await finishLogin(data.data?.user);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Xác thực hai lớp thất bại");
+        toast.error(
+          error instanceof Error ? error.message : "Xác thực hai lớp thất bại",
+        );
       } finally {
         setLoading(false);
       }
@@ -85,7 +99,12 @@ export default function LoginPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.message || (typeof data.error === "object" ? data.error?.message : null) || data.error || "Đăng nhập thất bại");
+        throw new Error(
+          data.message ||
+            (typeof data.error === "object" ? data.error?.message : null) ||
+            data.error ||
+            "Đăng nhập thất bại",
+        );
       }
 
       // Password accepted, but the account is protected by a second factor.
@@ -99,7 +118,9 @@ export default function LoginPage() {
 
       await finishLogin(data.data?.user);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Đăng nhập thất bại");
+      toast.error(
+        error instanceof Error ? error.message : "Đăng nhập thất bại",
+      );
     } finally {
       setLoading(false);
     }
@@ -122,7 +143,9 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           {challenge ? (
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-muted-foreground">Mã xác thực</label>
+              <label className="text-xs font-semibold text-muted-foreground">
+                Mã xác thực
+              </label>
               <div className="relative">
                 <ShieldCheck className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -135,13 +158,16 @@ export default function LoginPage() {
                 />
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Mất điện thoại? Dùng một trong các mã dự phòng bạn đã lưu khi bật 2FA.
+                Mất điện thoại? Dùng một trong các mã dự phòng bạn đã lưu khi
+                bật 2FA.
               </p>
             </div>
           ) : (
             <>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">Email</label>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Email
+                </label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -157,7 +183,9 @@ export default function LoginPage() {
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-muted-foreground">Mật khẩu</label>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Mật khẩu
+                  </label>
                   <Link
                     href="/forgot-password"
                     className="text-xs text-primary hover:underline font-medium"
@@ -180,7 +208,11 @@ export default function LoginPage() {
             </>
           )}
 
-          <Button type="submit" disabled={loading} className="w-full h-10 font-bold shadow-md">
+          <Button
+            type="submit"
+            disabled={loading}
+            className="w-full h-10 font-bold shadow-md"
+          >
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {challenge ? "Xác nhận & Đăng nhập" : "Đăng nhập"}
             {!loading && <ArrowRight className="ml-2 h-4 w-4" />}
@@ -203,7 +235,10 @@ export default function LoginPage() {
         {!challenge && (
           <div className="text-center text-xs text-muted-foreground pt-2">
             Chưa có tài khoản?{" "}
-            <Link href="/register" className="font-bold text-primary hover:underline">
+            <Link
+              href="/register"
+              className="font-bold text-primary hover:underline"
+            >
               Đăng ký ngay
             </Link>
           </div>
@@ -212,4 +247,3 @@ export default function LoginPage() {
     </div>
   );
 }
-

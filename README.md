@@ -38,19 +38,19 @@ Hoặc double-click `scripts/setup-local-db.command`.
 
 ### Scripts hữu ích
 
-| Lệnh                          | Việc                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| `npm run db:migrate`          | Áp migration Prisma                                                                            |
-| `npm run db:seed`             | Upsert supplier từ `.env` + sync catalog lần đầu                                               |
-| `npm run db:sync`             | Đồng bộ lại mọi supplier ACTIVE                                                                |
-| `npm run db:setup`            | migrate + seed                                                                                 |
-| `npm run db:migrate-api-keys` | Chuyển API key partner từ plaintext sang `apiKeyHash` + `apiKeyEnc` (chạy 1 lần sau migration) |
+| Lệnh                           | Việc                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run db:migrate`           | Áp migration Prisma                                                                                                                                          |
+| `npm run db:seed`              | Upsert supplier từ `.env` + sync catalog lần đầu                                                                                                             |
+| `npm run db:sync`              | Đồng bộ lại mọi supplier ACTIVE                                                                                                                              |
+| `npm run db:setup`             | migrate + seed                                                                                                                                               |
+| `npm run db:migrate-api-keys`  | Chuyển API key partner từ plaintext sang `apiKeyHash` + `apiKeyEnc` (chạy 1 lần sau migration)                                                               |
 | `npm run db:reencrypt-secrets` | Re-encrypt `Supplier.apiKey` + `User.apiKeyEnc` sau khi đổi `ENCRYPTION_KEY` (truyền `OLD_ENCRYPTION_KEY=<khoá cũ>` hoặc `OLD_KEY_FROM_SESSION_SECRET=true`) |
-| `npm run admin:reset-2fa`     | Cứu admin mất điện thoại **và** mã dự phòng: xoá secret 2FA, mở khoá, thu hồi mọi session (`npm run admin:reset-2fa -- admin@example.com`) |
-| `npm run worker:sync`         | Worker tự đồng bộ catalog (mặc định mỗi 5 phút / supplier)                                     |
-| `npm run typecheck`           | `tsc --noEmit`                                                                                 |
-| `npm test`                    | Vitest (unit test, không cần DB/Redis)                                                          |
-| `npm run lint`                | ESLint flat config (`eslint.config.mjs`)                                                       |
+| `npm run admin:reset-2fa`      | Cứu admin mất điện thoại **và** mã dự phòng: xoá secret 2FA, mở khoá, thu hồi mọi session (`npm run admin:reset-2fa -- admin@example.com`)                   |
+| `npm run worker:sync`          | Worker tự đồng bộ catalog (mặc định mỗi 5 phút / supplier)                                                                                                   |
+| `npm run typecheck`            | `tsc --noEmit`                                                                                                                                               |
+| `npm test`                     | Vitest (unit test, không cần DB/Redis)                                                                                                                       |
+| `npm run lint`                 | ESLint flat config (`eslint.config.mjs`)                                                                                                                     |
 
 Tài khoản admin được seed từ `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Nếu không đặt `ADMIN_PASSWORD`, seed dùng mặc định `admin@digishop.com` / `Admin@123456` cho môi trường dev và **bỏ qua** việc tạo admin khi `NODE_ENV=production`.
 
@@ -58,22 +58,22 @@ Partner API key: gửi qua header `X-API-Key` (hoặc `Authorization: Bearer`) l
 
 ## Chống lạm dụng (anti-abuse)
 
-| Lớp              | Cấu hình                                                                                                                                                                                                                           |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rate limit Redis | login 10/15m (theo IP **và** theo email), register 10/h, forgot 5/15m (IP + mailbox), reset OTP 5/15m (IP + tài khoản), checkout 10/phút/user, partner API 60/phút/key, catalog 120/phút/IP                                        |
-| Kết nối realtime | tối đa 3 SSE/user, 10/IP mỗi instance                                                                                                                                                                                              |
-| Webhook          | bắt buộc `SEPAY_WEBHOOK_SECRET` hoặc `SEPAY_API_KEY` ở production, so sánh constant-time                                                                                                                                           |
-| Header           | CSP + HSTS (prod) + `nosniff`/`X-Frame-Options`/`Referrer-Policy` qua `src/proxy.ts`                                                                                                                                               |
-| `/admin`         | proxy chặn khách chưa có cookie phiên; **`admin/layout.tsx` kiểm tra role ở server** (user thường nhận 404, không tải được bundle admin); API vẫn dùng `requireApiAdmin`                                                           |
-| Body size        | `apiRoute`/`apiRouteWithParams` chặn theo `Content-Length`: JSON ≤ 256 KB, webhook ≤ 512 KB (`src/lib/utils/body.ts`); webhook đọc theo stream nên body chunked không lách được, trả `413 PAYLOAD_TOO_LARGE`                       |
-| Partner API key  | Lưu dạng `apiKeyHash` (SHA-256, dùng để tra cứu) + `apiKeyEnc` (AES-256-GCM, để chủ key xem lại); cột `apiKey` plaintext đã được backfill và xoá trắng. Ưu tiên header `X-API-Key`; `?api_key=` vẫn chạy nhưng ghi log deprecation |
-| Docker           | Postgres/Redis chỉ publish ra loopback (`127.0.0.1`), không mở ra LAN/VPS                                                                                                                                                          |
+| Lớp              | Cấu hình                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rate limit Redis | login 10/15m (theo IP **và** theo email), register 10/h, forgot 5/15m (IP + mailbox), reset OTP 5/15m (IP + tài khoản), checkout 10/phút/user, partner API 60/phút/key, catalog 120/phút/IP                                                                                                                                           |
+| Kết nối realtime | tối đa 3 SSE/user, 10/IP mỗi instance                                                                                                                                                                                                                                                                                                 |
+| Webhook          | bắt buộc `SEPAY_WEBHOOK_SECRET` hoặc `SEPAY_API_KEY` ở production, so sánh constant-time                                                                                                                                                                                                                                              |
+| Header           | CSP + HSTS (prod) + `nosniff`/`X-Frame-Options`/`Referrer-Policy` qua `src/proxy.ts`                                                                                                                                                                                                                                                  |
+| `/admin`         | proxy chặn khách chưa có cookie phiên; **`admin/layout.tsx` kiểm tra role ở server** (user thường nhận 404, không tải được bundle admin); API vẫn dùng `requireApiAdmin`                                                                                                                                                              |
+| Body size        | `apiRoute`/`apiRouteWithParams` chặn theo `Content-Length`: JSON ≤ 256 KB, webhook ≤ 512 KB (`src/lib/utils/body.ts`); webhook đọc theo stream nên body chunked không lách được, trả `413 PAYLOAD_TOO_LARGE`                                                                                                                          |
+| Partner API key  | Lưu dạng `apiKeyHash` (SHA-256, dùng để tra cứu) + `apiKeyEnc` (AES-256-GCM, để chủ key xem lại); cột `apiKey` plaintext đã được backfill và xoá trắng. Ưu tiên header `X-API-Key`; `?api_key=` vẫn chạy nhưng ghi log deprecation                                                                                                    |
+| Docker           | Postgres/Redis chỉ publish ra loopback (`127.0.0.1`), không mở ra LAN/VPS                                                                                                                                                                                                                                                             |
 | CSRF             | `apiRoute`/`apiRouteWithParams` gọi `assertTrustedOrigin` (`src/lib/security/csrf.ts`): request ghi dữ liệu có `Origin` khác host của app, hoặc `Sec-Fetch-Site: cross-site` → `403 CSRF_ORIGIN_REJECTED`. Miễn trừ `/api/webhooks/*`, `/api/v1/partner/*` và request có `Authorization`/`X-API-Key`; không cần client gửi thêm token |
-| Rate limit store | Redis lỗi → `503 RATE_LIMIT_UNAVAILABLE` (fail-closed); cầu dao sau 5 lần lỗi liên tiếp mở 30s để không request nào phải chờ timeout (`src/lib/security/rate-limit.ts`)                                                       |
-| Audit log        | Mọi request ghi `/api/admin/*` thành công được ghi `AuditLog` ở trung tâm (`src/lib/services/audit.service.ts`), không phụ thuộc từng route                                                                                      |
-| Cảnh báo bảo mật | Khoá tài khoản sau 5 lần sai mật khẩu (`SECURITY_LOCKOUT`) và spike 401/403/429 ≥ 25 lần/10 phút/IP (`SECURITY_DENIAL_SPIKE`) gửi mail admin, chống trùng bằng `dedupeKey`                                                       |
-| Khoá mã hoá      | `crypto.ts` không còn fallback hard-code: thiếu `ENCRYPTION_KEY` thì suy ra từ `SESSION_SECRET` và log lỗi lúc khởi động (`instrumentation.ts`); thiếu cả hai → throw                                                                 |
-| 2FA admin        | TOTP RFC 6238 (`src/lib/auth/totp.ts`), secret lưu AES-256-GCM, 8 mã dự phòng dùng 1 lần lưu dạng HMAC. Bật 2FA → `/api/auth/login` chỉ trả challenge ký HMAC (5 phút), session chỉ được tạo sau `/api/auth/2fa/login`. Mặc định bắt buộc ở production (`ADMIN_2FA_REQUIRED`) |
+| Rate limit store | Redis lỗi → `503 RATE_LIMIT_UNAVAILABLE` (fail-closed); cầu dao sau 5 lần lỗi liên tiếp mở 30s để không request nào phải chờ timeout (`src/lib/security/rate-limit.ts`)                                                                                                                                                               |
+| Audit log        | Mọi request ghi `/api/admin/*` thành công được ghi `AuditLog` ở trung tâm (`src/lib/services/audit.service.ts`), không phụ thuộc từng route                                                                                                                                                                                           |
+| Cảnh báo bảo mật | Khoá tài khoản sau 5 lần sai mật khẩu (`SECURITY_LOCKOUT`) và spike 401/403/429 ≥ 25 lần/10 phút/IP (`SECURITY_DENIAL_SPIKE`) gửi mail admin, chống trùng bằng `dedupeKey`                                                                                                                                                            |
+| Khoá mã hoá      | `crypto.ts` không còn fallback hard-code: thiếu `ENCRYPTION_KEY` thì suy ra từ `SESSION_SECRET` và log lỗi lúc khởi động (`instrumentation.ts`); thiếu cả hai → throw                                                                                                                                                                 |
+| 2FA admin        | TOTP RFC 6238 (`src/lib/auth/totp.ts`), secret lưu AES-256-GCM, 8 mã dự phòng dùng 1 lần lưu dạng HMAC. Bật 2FA → `/api/auth/login` chỉ trả challenge ký HMAC (5 phút), session chỉ được tạo sau `/api/auth/2fa/login`. Mặc định bắt buộc ở production (`ADMIN_2FA_REQUIRED`)                                                         |
 
 ### Auto sync
 
@@ -93,6 +93,8 @@ Vẫn có thể chạy worker tách riêng (không phụ thuộc web process):
 npm run worker:sync
 ```
 
+Command này cũng đăng ký consumer cho queue `supplier-balance-refresh` (nút "Kiểm tra số dư" của admin). BullMQ chỉ giao mỗi job cho đúng một consumer nên chạy song song với worker trong process Next là an toàn — chỉ cần **ít nhất một** worker còn sống, nếu không run sẽ bị đánh `FAILED` sau 10 phút.
+
 Realtime SSE (sau sync): `GET /api/realtime`.
 
 ### Cảnh báo số dư nhà cung cấp
@@ -107,10 +109,19 @@ Chu kỳ nhắc lại và **danh sách email nhận cảnh báo**: `/admin/suppl
 
 Thiếu `SMTP_*` hoặc `ADMIN_ALERT_EMAIL` → bản ghi ở trạng thái `SKIPPED`, trang `/admin/suppliers` hiện banner vàng cảnh báo.
 
+**Nút "Kiểm tra số dư" chạy nền, không chặn request.** Bấm nút → route tạo một bản ghi `BalanceCheckRun` (`QUEUED`) và đẩy job vào BullMQ queue `supplier-balance-refresh`, trả `202` ngay. Worker (chạy cùng process Next qua `src/instrumentation.ts`, hoặc `npm run worker:sync`) mới là nơi gọi API nhà cung cấp:
+
+1. `refreshSupplierBalances()` — fan-out song song có giới hạn (`BALANCE_REFRESH_CONCURRENCY`, mặc định 4), mỗi NCC có timeout riêng, lỗi mạng chỉ đánh dấu `ERROR` chứ **không** ghi số dư 0.
+2. Ghi số dư vừa lấy được vào `SupplierBalance` (`ACTUAL`, `lastVerifiedAt`) rồi mới quét cảnh báo — nhờ vậy thông báo dựa trên số dư thật, không phải số cũ trong DB.
+3. Kết quả từng NCC nằm ở `BalanceCheckRun.details`; UI poll `GET .../check-balance?runId=` (2s/lần, tối đa 2 phút) hoặc nhận event SSE `balance.check.finished`.
+
+Tham số tinh chỉnh: `BALANCE_REFRESH_TIMEOUT_MS` (8000), `BALANCE_REFRESH_FRESHNESS_MINUTES` (5 — bỏ qua NCC vừa làm mới), `BALANCE_REFRESH_BREAKER_MINUTES` (15 — không gọi lại NCC đang lỗi liên tiếp), `BALANCE_REFRESH_WORKER_CONCURRENCY` (số job song song mỗi worker). Quá 10 phút không có worker xử lý thì run bị đánh `FAILED` thay vì treo mãi.
+
 | API                                           | Việc                                                                          |
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | `GET /api/admin/notifications`                | SMTP đã cấu hình chưa, người nhận, 20 email gần nhất                          |
-| `POST /api/admin/notifications/check-balance` | Quét và gửi ngay (bỏ qua throttle 5 phút, rate limit 6/phút/admin)            |
+| `POST /api/admin/notifications/check-balance` | Xếp hàng một lượt kiểm tra số dư → `202` (rate limit 6/phút/admin)            |
+| `GET /api/admin/notifications/check-balance`  | Trạng thái run (`?runId=` hoặc run mới nhất) + `workerOnline` / độ sâu queue  |
 | `PUT /api/admin/notifications/settings`       | Đổi chu kỳ nhắc lại (`repeatMinutes`, 5–20160) và/hoặc danh sách `recipients` |
 
 ### Xác thực hai lớp (2FA) cho admin
@@ -128,11 +139,11 @@ Bật tại `/admin/security` (menu **Bảo mật tài khoản**): quét QR bằ
 
 **`GET /api/health`** (public, không cần đăng nhập, `Cache-Control: no-store`) là điểm bám cho monitor ngoài (UptimeRobot / Better Stack / cron + `curl`):
 
-| Trạng thái | HTTP | Khi nào                                                                                       |
-| ---------- | ---- | --------------------------------------------------------------------------------------------- |
-| `ok`       | 200  | DB + Redis ping được, worker còn heartbeat, không NCC nào có `lastSyncError`                   |
-| `degraded` | 503  | Hạ tầng OK nhưng worker chết (heartbeat > 120s) hoặc có NCC đang lỗi                           |
-| `error`    | 503  | DB hoặc Redis không phản hồi (timeout 2.5s mỗi check)                                          |
+| Trạng thái | HTTP | Khi nào                                                                      |
+| ---------- | ---- | ---------------------------------------------------------------------------- |
+| `ok`       | 200  | DB + Redis ping được, worker còn heartbeat, không NCC nào có `lastSyncError` |
+| `degraded` | 503  | Hạ tầng OK nhưng worker chết (heartbeat > 120s) hoặc có NCC đang lỗi         |
+| `error`    | 503  | DB hoặc Redis không phản hồi (timeout 2.5s mỗi check)                        |
 
 Body chỉ gồm số liệu tổng hợp (latency, số NCC, trạng thái sync gần nhất) — không có tên NCC hay số dư, vì endpoint này truy cập được ẩn danh. Worker ghi heartbeat `worker:supplier-sync:heartbeat` (TTL 180s) ở mỗi tick; deploy **không** chạy worker thì đặt `HEALTH_EXPECT_SYNC_WORKER=false`.
 
@@ -146,11 +157,11 @@ Body chỉ gồm số liệu tổng hợp (latency, số NCC, trạng thái sync
 
 `.github/workflows/ci.yml` chạy 3 job song song:
 
-| Job           | Nội dung                                                                                             |
-| ------------- | ---------------------------------------------------------------------------------------------------- |
-| `verify`      | `npm ci` → `prisma migrate deploy` (Postgres 16 + Redis 7 service) → `typecheck` → `vitest run` → `lint` → `next build` |
-| `audit`       | `npm audit --omit=dev --audit-level=high` (chỉ chặn lỗi trong cây production)                          |
-| `secrets`     | `gitleaks detect` trên toàn bộ lịch sử commit                                                         |
+| Job       | Nội dung                                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `verify`  | `npm ci` → `prisma migrate deploy` (Postgres 16 + Redis 7 service) → `typecheck` → `vitest run` → `lint` → `next build` |
+| `audit`   | `npm audit --omit=dev --audit-level=high` (chỉ chặn lỗi trong cây production)                                           |
+| `secrets` | `gitleaks detect` trên toàn bộ lịch sử commit                                                                           |
 
 Chạy tương đương ở máy local:
 

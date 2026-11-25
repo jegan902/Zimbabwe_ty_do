@@ -7,13 +7,18 @@ export const MAX_JSON_BODY_BYTES = 256 * 1024;
 /** Payment provider payloads (bank memo, transaction metadata) are larger by nature. */
 export const MAX_WEBHOOK_BODY_BYTES = 512 * 1024;
 
+/** Admin stock imports carry a whole file (accounts, one per line). */
+export const MAX_STOCK_UPLOAD_BODY_BYTES = 5 * 1024 * 1024;
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Webhooks get their own ceiling, everything else stays on the JSON limit. */
+/** Webhooks and file imports get their own ceiling, everything else stays on the JSON limit. */
 export function bodyLimitForPath(pathname: string): number {
-  return pathname.startsWith("/api/webhooks/")
-    ? MAX_WEBHOOK_BODY_BYTES
-    : MAX_JSON_BODY_BYTES;
+  if (pathname.startsWith("/api/webhooks/")) return MAX_WEBHOOK_BODY_BYTES;
+  if (pathname.startsWith("/api/admin/stock/import")) {
+    return MAX_STOCK_UPLOAD_BODY_BYTES;
+  }
+  return MAX_JSON_BODY_BYTES;
 }
 
 /**

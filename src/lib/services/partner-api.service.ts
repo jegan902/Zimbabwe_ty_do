@@ -117,8 +117,11 @@ export async function handleGetProductDetail(request: NextRequest) {
 
   if (!productId) {
     return Response.json(
-      { status: "error", msg: "Thiếu ID sản phẩm (tham số 'id' hoặc 'product')" },
-      { status: 400 }
+      {
+        status: "error",
+        msg: "Thiếu ID sản phẩm (tham số 'id' hoặc 'product')",
+      },
+      { status: 400 },
     );
   }
 
@@ -141,8 +144,11 @@ export async function handleGetProductDetail(request: NextRequest) {
 
   if (!product) {
     return Response.json(
-      { status: "error", msg: "Không tìm thấy sản phẩm hoặc sản phẩm đã ngừng kinh doanh" },
-      { status: 404 }
+      {
+        status: "error",
+        msg: "Không tìm thấy sản phẩm hoặc sản phẩm đã ngừng kinh doanh",
+      },
+      { status: 404 },
     );
   }
 
@@ -184,8 +190,11 @@ export async function handleGetOrderDetail(request: NextRequest) {
 
   if (!orderIdentifier) {
     return Response.json(
-      { status: "error", msg: "Thiếu mã đơn hàng hoặc ID (tham số 'id' hoặc 'order')" },
-      { status: 400 }
+      {
+        status: "error",
+        msg: "Thiếu mã đơn hàng hoặc ID (tham số 'id' hoặc 'order')",
+      },
+      { status: 400 },
     );
   }
 
@@ -211,8 +220,11 @@ export async function handleGetOrderDetail(request: NextRequest) {
 
   if (!order) {
     return Response.json(
-      { status: "error", msg: "Không tìm thấy đơn hàng tương ứng với tài khoản này" },
-      { status: 404 }
+      {
+        status: "error",
+        msg: "Không tìm thấy đơn hàng tương ứng với tài khoản này",
+      },
+      { status: 404 },
     );
   }
 
@@ -255,10 +267,17 @@ export async function handleBuyProduct(request: NextRequest) {
   let amount = 1;
   let coupon = "";
   let explicitApiKey: string | undefined = undefined;
+  // Partners must be able to retry up to the same order; without this a resent
+  // request buys (and charges) a second time.
+  let idempotencyKey: string | undefined =
+    request.headers.get("idempotency-key") || undefined;
 
   const contentType = request.headers.get("content-type") || "";
 
-  if (contentType.includes("multipart/form-data") || contentType.includes("application/x-www-form-urlencoded")) {
+  if (
+    contentType.includes("multipart/form-data") ||
+    contentType.includes("application/x-www-form-urlencoded")
+  ) {
     try {
       const formData = await request.formData();
       action = (formData.get("action") as string) || "";
@@ -270,7 +289,14 @@ export async function handleBuyProduct(request: NextRequest) {
       const amtStr = formData.get("amount") || formData.get("quantity");
       if (amtStr) amount = parseInt(amtStr.toString(), 10) || 1;
       coupon = (formData.get("coupon") as string) || "";
-      explicitApiKey = (formData.get("api_key") as string) || (formData.get("apiKey") as string) || undefined;
+      explicitApiKey =
+        (formData.get("api_key") as string) ||
+        (formData.get("apiKey") as string) ||
+        undefined;
+      idempotencyKey =
+        (formData.get("idempotency_key") as string) ||
+        (formData.get("request_id") as string) ||
+        idempotencyKey;
     } catch (e) {
       // Fallback
     }
@@ -279,9 +305,12 @@ export async function handleBuyProduct(request: NextRequest) {
       const json = await request.json();
       action = json.action || "";
       productId = json.id || json.product_id || json.productId || "";
-      if (json.amount || json.quantity) amount = parseInt(json.amount || json.quantity, 10) || 1;
+      if (json.amount || json.quantity)
+        amount = parseInt(json.amount || json.quantity, 10) || 1;
       coupon = json.coupon || "";
       explicitApiKey = json.api_key || json.apiKey || undefined;
+      idempotencyKey =
+        json.idempotency_key || json.request_id || idempotencyKey;
     } catch (e) {
       // Fallback
     }
@@ -300,13 +329,26 @@ export async function handleBuyProduct(request: NextRequest) {
     action = url.searchParams.get("action") || "buyProduct";
   }
   if (!explicitApiKey) {
-    explicitApiKey = url.searchParams.get("api_key") || url.searchParams.get("apiKey") || undefined;
+    explicitApiKey =
+      url.searchParams.get("api_key") ||
+      url.searchParams.get("apiKey") ||
+      undefined;
   }
-  const queryAmt = url.searchParams.get("amount") || url.searchParams.get("quantity");
+  const queryAmt =
+    url.searchParams.get("amount") || url.searchParams.get("quantity");
   if (queryAmt) amount = parseInt(queryAmt, 10) || 1;
+  if (!idempotencyKey) {
+    idempotencyKey =
+      url.searchParams.get("idempotency_key") ||
+      url.searchParams.get("request_id") ||
+      undefined;
+  }
 
   // Authenticate Partner API Key
-  const { auth, errorResponse } = await authenticatePartnerApi(request, explicitApiKey);
+  const { auth, errorResponse } = await authenticatePartnerApi(
+    request,
+    explicitApiKey,
+  );
   if (errorResponse) return errorResponse;
   const { user } = auth!;
 
@@ -316,7 +358,7 @@ export async function handleBuyProduct(request: NextRequest) {
         status: "error",
         msg: "Thiếu ID sản phẩm cần mua (tham số 'id').",
       },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -329,6 +371,7 @@ export async function handleBuyProduct(request: NextRequest) {
       userId: user.id,
       productId: productId.trim(),
       quantity: amount,
+      idempotencyKey,
     });
 
     const credentialsList = checkoutResult.credentials.map((c) => c.raw);
@@ -350,7 +393,7 @@ export async function handleBuyProduct(request: NextRequest) {
         status: "error",
         msg: errorMsg,
       },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

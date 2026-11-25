@@ -77,7 +77,7 @@ export function OrdersListClient() {
           Bạn chưa thực hiện giao dịch mua tài khoản nào.
         </p>
         <Button asChild size="sm" className="mt-2">
-          <Link href="/products">Mua sản phẩm ngay</Link>
+          <Link href="/">Mua sản phẩm ngay</Link>
         </Button>
       </div>
     );

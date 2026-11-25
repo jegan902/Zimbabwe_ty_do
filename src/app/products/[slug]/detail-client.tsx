@@ -42,8 +42,12 @@ export function ProductDetailClient({ product }: { product: any }) {
             className="max-h-[300px] w-auto object-contain rounded-xl shadow-sm"
           />
           {product.category && (
-            <Badge variant="secondary" className="absolute top-4 left-4">
-              {product.category.name}
+            <Badge
+              variant="secondary"
+              className="absolute top-4 left-4 max-w-[calc(100%-2rem)] justify-start"
+              title={product.category.name}
+            >
+              <span className="truncate">{product.category.name}</span>
             </Badge>
           )}
         </div>

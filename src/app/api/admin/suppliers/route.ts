@@ -5,7 +5,11 @@ import { successResponse } from "@/lib/utils/response";
 import { apiRoute } from "@/lib/utils/route";
 
 import { encryptSecret } from "@/lib/suppliers/http";
-import { getAdapter, hasAdapter, AVAILABLE_ADAPTERS } from "@/lib/suppliers/registry";
+import {
+  getAdapter,
+  hasAdapter,
+  AVAILABLE_ADAPTERS,
+} from "@/lib/suppliers/registry";
 import { ConflictError, ValidationError } from "@/lib/utils/errors";
 import { createdResponse } from "@/lib/utils/response";
 
@@ -51,7 +55,12 @@ export const GET = apiRoute(async (request: NextRequest) => {
           const data = parsed.data || parsed;
           accountProfile = {
             username: data.username || data.name || data.user || undefined,
-            balance: data.money || data.balance || data.sodu || s.balance?.balance.toString() || "0",
+            balance:
+              data.money ||
+              data.balance ||
+              data.sodu ||
+              s.balance?.balance.toString() ||
+              "0",
             currency: "VND",
             lastCheckedAt: log.createdAt,
           };
@@ -68,6 +77,7 @@ export const GET = apiRoute(async (request: NextRequest) => {
         status: s.status,
         connectionStatus: s.connectionStatus,
         connectionError: s.connectionError,
+        timeoutMs: s.timeoutMs,
         lastCheckedAt: s.lastCheckedAt,
         lastSyncAt: s.lastSyncAt,
         lastSyncError: s.lastSyncError,
@@ -90,7 +100,7 @@ export const GET = apiRoute(async (request: NextRequest) => {
           : null,
         syncSettings: s.syncSettings,
       };
-    })
+    }),
   );
 
   return successResponse({
@@ -131,13 +141,18 @@ export const POST = apiRoute(async (request: NextRequest) => {
     timeoutMs?: number;
   }) || {};
 
-  if (!name?.trim()) throw new ValidationError("Tên nhà cung cấp không được để trống");
-  if (!adapterKey?.trim()) throw new ValidationError("Vui lòng chọn loại adapter");
-  if (!baseUrl?.trim()) throw new ValidationError("Base URL không được để trống");
+  if (!name?.trim())
+    throw new ValidationError("Tên nhà cung cấp không được để trống");
+  if (!adapterKey?.trim())
+    throw new ValidationError("Vui lòng chọn loại adapter");
+  if (!baseUrl?.trim())
+    throw new ValidationError("Base URL không được để trống");
   if (!apiKey?.trim()) throw new ValidationError("API Key không được để trống");
 
   if (!hasAdapter(adapterKey.trim())) {
-    throw new ValidationError(`Loại adapter "${adapterKey}" không tồn tại trên hệ thống`);
+    throw new ValidationError(
+      `Loại adapter "${adapterKey}" không tồn tại trên hệ thống`,
+    );
   }
 
   const existing = await prisma.supplier.findUnique({
@@ -192,7 +207,6 @@ export const POST = apiRoute(async (request: NextRequest) => {
       baseUrl: newSupplier.baseUrl,
       status: newSupplier.status,
     },
-    "Thêm nhà cung cấp thành công"
+    "Thêm nhà cung cấp thành công",
   );
 });
-

@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   PanelLeftClose,
   PanelLeftOpen,
+  Database,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,7 @@ const NAV_ITEMS = [
   { href: "/admin/deposits", label: "Giao dịch nạp tiền", icon: CreditCard },
   { href: "/admin/orders", label: "Quản lý đơn & Đối soát", icon: ShoppingBag },
   { href: "/admin/products", label: "Quản lý sản phẩm", icon: Package },
+  { href: "/admin/stock", label: "Kho tài khoản", icon: Database },
   { href: "/admin/suppliers", label: "Nhà cung cấp & Vốn", icon: Truck },
   { href: "/admin/sync", label: "Trung tâm đồng bộ", icon: RefreshCw },
   { href: "/admin/security", label: "Bảo mật tài khoản", icon: ShieldCheck },
@@ -111,14 +113,6 @@ export function AdminShell({
               ADMIN PORTAL
             </div>
             <div className="flex items-center gap-1">
-              <Link
-                href="/"
-                title="Về Web"
-                className="text-[11px] text-muted-foreground hover:text-foreground flex items-center gap-1"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                <span className={cn(collapsed && "md:hidden")}>Về Web</span>
-              </Link>
               <Button
                 type="button"
                 variant="ghost"
@@ -205,8 +199,21 @@ export function AdminShell({
           </nav>
         </div>
 
-        {/* Sidebar Footer Logout */}
-        <div className="border-t pt-3">
+        {/* Sidebar Footer: back to storefront + logout */}
+        <div className="border-t pt-3 space-y-1">
+          <Link
+            href="/"
+            title="Về Web"
+            className={cn(
+              "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+              collapsed && "md:justify-center md:px-0",
+            )}
+          >
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+            <span className={cn("truncate", collapsed && "md:hidden")}>
+              Về Web
+            </span>
+          </Link>
           <Button
             variant="ghost"
             size="sm"

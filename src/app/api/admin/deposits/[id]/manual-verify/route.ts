@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireApiAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/utils/db";
-import { creditWallet } from "@/lib/wallet/wallet.service";
+import { creditWalletTx } from "@/lib/wallet/wallet.service";
 import {
   ConflictError,
   NotFoundError,
@@ -48,31 +48,44 @@ export const POST = apiRouteWithParams<{ id: string }>(
 
     const idempotencyKey = `manual-verify-${paymentTxn.id}`;
 
-    // Credit wallet through wallet service
-    await creditWallet({
-      userId: paymentTxn.userId,
-      amount: d(finalAmount),
-      transactionType: "DEPOSIT",
-      referenceId: paymentTxn.id,
-      idempotencyKey,
-      description: `Nạp tiền qua QR (${paymentTxn.paymentCode}) - Duyệt thủ công bởi ${admin.email}`,
-    });
+    // Crediting the wallet and marking the deposit VERIFIED commit together: an
+    // admin approval must never leave a VERIFIED deposit with no wallet entry.
+    // The conditional update also makes a double click harmless.
+    const updatedTxn = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.paymentTransaction.updateMany({
+        where: { id: paymentTxn.id, status: { not: "VERIFIED" } },
+        data: {
+          status: "VERIFIED",
+          receivedAmount: d(finalAmount).toFixed(2),
+          paidAt: new Date(),
+          verifiedAt: new Date(),
+          gatewayResponse: JSON.stringify({
+            manualVerifiedBy: admin.email,
+            adminId: admin.id,
+            note: note || "Duyệt nạp tiền thủ công qua đối soát sao kê",
+            verifiedAt: new Date().toISOString(),
+          }),
+        },
+      });
 
-    // Update payment transaction
-    const updatedTxn = await prisma.paymentTransaction.update({
-      where: { id: paymentTxn.id },
-      data: {
-        status: "VERIFIED",
-        receivedAmount: d(finalAmount).toFixed(2),
-        paidAt: new Date(),
-        verifiedAt: new Date(),
-        gatewayResponse: JSON.stringify({
-          manualVerifiedBy: admin.email,
-          adminId: admin.id,
-          note: note || "Duyệt nạp tiền thủ công qua đối soát sao kê",
-          verifiedAt: new Date().toISOString(),
-        }),
-      },
+      if (claimed.count === 0) {
+        throw new ConflictError(
+          "Giao dịch nạp tiền này đã được xác nhận trước đó",
+        );
+      }
+
+      await creditWalletTx(tx, {
+        userId: paymentTxn.userId,
+        amount: d(finalAmount),
+        transactionType: "DEPOSIT",
+        referenceId: paymentTxn.id,
+        idempotencyKey,
+        description: `Nạp tiền qua QR (${paymentTxn.paymentCode}) - Duyệt thủ công bởi ${admin.email}`,
+      });
+
+      return tx.paymentTransaction.findUniqueOrThrow({
+        where: { id: paymentTxn.id },
+      });
     });
 
     // Broadcast realtime update to user's wallet

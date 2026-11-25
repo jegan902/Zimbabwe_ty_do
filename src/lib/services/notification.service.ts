@@ -10,7 +10,9 @@ export interface SendAlertParams {
     | "SUPPLIER_LOW_BALANCE"
     | "SUPPLIER_CONNECTION_LOST"
     | "SUPPLIER_SYNC_FAILURE"
+    | "SUPPLIER_CATALOG_ANOMALY"
     | "ORDER_RECONCILIATION"
+    | "DEPOSIT_AMOUNT_MISMATCH"
     | "SECURITY_LOCKOUT"
     | "SECURITY_DENIAL_SPIKE";
   subject: string;
@@ -55,7 +57,12 @@ export const MAX_LOW_BALANCE_REPEAT_MINUTES = 60 * 24 * 14;
 
 /** The scan itself runs at most once every 5 minutes, however often the sync ticks. */
 const BALANCE_SCAN_INTERVAL_SECONDS = 300;
-/** Two workers scanning inside the same window must not both send the email. */
+/**
+ * Upper bound for the dedupe bucket. The effective bucket is the smaller of this
+ * value and the configured repeat window: a 5-minute reminder cadence must not be
+ * blocked by a 10-minute bucket, because `dedupeKey` is unique and a second
+ * attempt inside the same bucket is silently recorded as DUPLICATE.
+ */
 const ALERT_DEDUPE_BUCKET_MINUTES = 10;
 
 function clampRepeatMinutes(value: number): number {
@@ -420,9 +427,15 @@ export async function checkSupplierBalancesAndAlert(): Promise<BalanceAlertSumma
     }
 
     // Short bucket: two workers scanning at the same moment cannot both send, while
-    // a failed delivery (SMTP fixed later) is retried within the next bucket.
+    // a failed delivery (SMTP fixed later) is retried within the next bucket. The
+    // bucket never exceeds the repeat window, otherwise a short cadence (5 min)
+    // would be swallowed by a longer bucket.
+    const dedupeWindowMinutes = Math.max(
+      1,
+      Math.min(ALERT_DEDUPE_BUCKET_MINUTES, repeatMinutes),
+    );
     const dedupeBucket = Math.floor(
-      Date.now() / (ALERT_DEDUPE_BUCKET_MINUTES * 60_000),
+      Date.now() / (dedupeWindowMinutes * 60_000),
     );
     const dedupeKey = `low-bal-${supplier.id}-${dedupeBucket}`;
 

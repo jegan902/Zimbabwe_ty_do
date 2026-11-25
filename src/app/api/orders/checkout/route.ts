@@ -20,22 +20,27 @@ export const POST = apiRoute(async (request: NextRequest) => {
     throw new ValidationError("Body phải là JSON");
   }
 
-  const { productId, quantity, confirmedPrice } =
+  const { productId, quantity, confirmedPrice, idempotencyKey } =
     (body as {
       productId?: string;
       quantity?: number;
       confirmedPrice?: string;
+      idempotencyKey?: string;
     }) || {};
 
   if (!productId || typeof productId !== "string") {
     throw new ValidationError("productId là bắt buộc");
   }
 
+  // A retry token is what turns a double submit / client retry into the same
+  // order instead of a second real purchase at the supplier.
   const result = await checkoutDirect({
     userId: user.id,
     productId,
     quantity: quantity || 1,
     confirmedPrice,
+    idempotencyKey:
+      request.headers.get("idempotency-key") ?? idempotencyKey ?? undefined,
   });
 
   return successResponse(result);

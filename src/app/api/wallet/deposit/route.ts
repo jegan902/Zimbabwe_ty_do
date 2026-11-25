@@ -38,10 +38,7 @@ export const GET = apiRoute(async (request: NextRequest) => {
   const txn = await prisma.paymentTransaction.findFirst({
     where: {
       userId: user.id,
-      OR: [
-        ...(id ? [{ id }] : []),
-        ...(code ? [{ paymentCode: code }] : []),
-      ],
+      OR: [...(id ? [{ id }] : []), ...(code ? [{ paymentCode: code }] : [])],
     },
   });
 
@@ -49,12 +46,12 @@ export const GET = apiRoute(async (request: NextRequest) => {
     throw new NotFoundError("Giao dịch nạp tiền");
   }
 
-  // Tự động chuyển CANCELLED nếu đã quá hạn 5 phút và đang PENDING
+  // Quá hạn chuyển khoản → EXPIRED (không ai hủy, chỉ hết thời gian chờ)
   if (txn.status === "PENDING" && txn.expiresAt && txn.expiresAt < new Date()) {
     const updated = await prisma.paymentTransaction.update({
       where: { id: txn.id },
       data: {
-        status: "CANCELLED",
+        status: "EXPIRED",
         failureReason: "Quá thời hạn 5 phút (Tự động hủy)",
       },
     });
@@ -83,4 +80,3 @@ export const GET = apiRoute(async (request: NextRequest) => {
     },
   });
 });
-

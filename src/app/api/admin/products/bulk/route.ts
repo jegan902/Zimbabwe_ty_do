@@ -19,11 +19,17 @@ export const POST = apiRoute(async (request: NextRequest) => {
     throw new ValidationError("Body phải là JSON hợp lệ");
   }
 
-  const { ids, action, data } = (body as {
-    ids?: string[];
-    action?: "UPDATE_STATUS" | "UPDATE_VISIBILITY" | "UPDATE_PRICING" | "SYNC" | "DELETE";
-    data?: any;
-  }) || {};
+  const { ids, action, data } =
+    (body as {
+      ids?: string[];
+      action?:
+        | "UPDATE_STATUS"
+        | "UPDATE_VISIBILITY"
+        | "UPDATE_PRICING"
+        | "SYNC"
+        | "DELETE";
+      data?: any;
+    }) || {};
 
   if (!Array.isArray(ids) || ids.length === 0) {
     throw new ValidationError("Vui lòng chọn ít nhất một sản phẩm để thao tác");
@@ -38,7 +44,10 @@ export const POST = apiRoute(async (request: NextRequest) => {
   switch (action) {
     case "UPDATE_STATUS": {
       const nextStatus = data?.status as ProductStatus;
-      if (!nextStatus || !["ACTIVE", "INACTIVE", "OUT_OF_STOCK"].includes(nextStatus)) {
+      if (
+        !nextStatus ||
+        !["ACTIVE", "INACTIVE", "OUT_OF_STOCK"].includes(nextStatus)
+      ) {
         throw new ValidationError("Trạng thái cập nhật không hợp lệ");
       }
 
@@ -52,7 +61,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
       }
       return successResponse(
         { affectedCount },
-        `Đã chuyển ${affectedCount} sản phẩm sang trạng thái ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`
+        `Đã chuyển ${affectedCount} sản phẩm sang trạng thái ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`,
       );
     }
 
@@ -68,7 +77,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
       }
       return successResponse(
         { affectedCount },
-        `Đã ${isHidden ? "ẨN" : "HIỆN"} ${affectedCount} sản phẩm trên trang bán hàng`
+        `Đã ${isHidden ? "ẨN" : "HIỆN"} ${affectedCount} sản phẩm trên trang bán hàng`,
       );
     }
 
@@ -79,7 +88,14 @@ export const POST = apiRoute(async (request: NextRequest) => {
 
       const products = await prisma.product.findMany({
         where: { id: { in: ids } },
-        select: { id: true, supplierCost: true, sellingPrice: true },
+        select: {
+          id: true,
+          supplierCost: true,
+          sellingPrice: true,
+          pricingMode: true,
+          profitType: true,
+          profitValue: true,
+        },
       });
 
       for (const p of products) {
@@ -90,13 +106,23 @@ export const POST = apiRoute(async (request: NextRequest) => {
           newSellingPrice = computeSellingPrice(
             costDecimal,
             profitType,
-            profitValue.toString()
+            profitValue.toString(),
           ).toFixed(2);
         } else {
-          newSellingPrice = data?.sellingPrice ? d(data.sellingPrice).toFixed(2) : p.sellingPrice.toString();
+          newSellingPrice = data?.sellingPrice
+            ? d(data.sellingPrice).toFixed(2)
+            : p.sellingPrice.toString();
         }
 
-        const isPriceChanged = !d(p.sellingPrice.toString()).equals(d(newSellingPrice));
+        const isPriceChanged = !d(p.sellingPrice.toString()).equals(
+          d(newSellingPrice),
+        );
+        // Margin policy changes are part of the price trail, even when rounding
+        // leaves the final selling price untouched.
+        const isPolicyChanged =
+          p.pricingMode !== pricingMode ||
+          p.profitType !== profitType ||
+          !d(p.profitValue.toString()).equals(d(profitValue));
 
         await prisma.product.update({
           where: { id: p.id },
@@ -108,7 +134,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
           },
         });
 
-        if (isPriceChanged) {
+        if (isPriceChanged || isPolicyChanged) {
           await prisma.productPriceHistory.create({
             data: {
               productId: p.id,
@@ -129,7 +155,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
 
       return successResponse(
         { affectedCount },
-        `Đã cập nhật công thức giá & biên lợi nhuận cho ${affectedCount} sản phẩm`
+        `Đã cập nhật công thức giá & biên lợi nhuận cho ${affectedCount} sản phẩm`,
       );
     }
 
@@ -157,8 +183,13 @@ export const POST = apiRoute(async (request: NextRequest) => {
         }
 
         try {
-          const { adapter, context } = await resolveSupplier(mapping.supplierId);
-          const item = await adapter.getProduct(context, mapping.supplierProduct.supplierProductId);
+          const { adapter, context } = await resolveSupplier(
+            mapping.supplierId,
+          );
+          const item = await adapter.getProduct(
+            context,
+            mapping.supplierProduct.supplierProductId,
+          );
 
           const costDecimal = d(item.cost);
           const previousCost = mapping.supplierProduct.supplierCost;
@@ -185,11 +216,13 @@ export const POST = apiRoute(async (request: NextRequest) => {
             nextSellingPrice = computeSellingPrice(
               costDecimal,
               p.profitType === "FIXED" ? "FIXED" : "PERCENTAGE",
-              p.profitValue.toString()
+              p.profitValue.toString(),
             ).toFixed(2);
           }
 
-          const isSellingChanged = !d(p.sellingPrice.toString()).equals(d(nextSellingPrice));
+          const isSellingChanged = !d(p.sellingPrice.toString()).equals(
+            d(nextSellingPrice),
+          );
 
           await prisma.product.update({
             where: { id: p.id },
@@ -227,7 +260,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
 
       return successResponse(
         { syncSuccess, syncFailed },
-        `Đồng bộ hoàn tất: ${syncSuccess} sản phẩm thành công${syncFailed > 0 ? `, ${syncFailed} bỏ qua/lỗi` : ""}`
+        `Đồng bộ hoàn tất: ${syncSuccess} sản phẩm thành công${syncFailed > 0 ? `, ${syncFailed} bỏ qua/lỗi` : ""}`,
       );
     }
 
@@ -263,8 +296,11 @@ export const POST = apiRoute(async (request: NextRequest) => {
       }
 
       return successResponse(
-        { deletedCount: safeToDelete.length, deactivatedCount: softDeleteIds.length },
-        `Đã xóa ${safeToDelete.length} sản phẩm${softDeleteIds.length > 0 ? ` (và ẩn ${softDeleteIds.length} sản phẩm đã có đơn hàng)` : ""}`
+        {
+          deletedCount: safeToDelete.length,
+          deactivatedCount: softDeleteIds.length,
+        },
+        `Đã xóa ${safeToDelete.length} sản phẩm${softDeleteIds.length > 0 ? ` (và ẩn ${softDeleteIds.length} sản phẩm đã có đơn hàng)` : ""}`,
       );
     }
 

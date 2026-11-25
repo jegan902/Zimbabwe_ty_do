@@ -9,6 +9,12 @@ import {
 import { recordSyncWorkerHeartbeat } from "@/lib/jobs/worker-heartbeat";
 import { runSupplierBalanceAlertsThrottled } from "@/lib/services/notification.service";
 import { runSupplierSyncHealthAlertsThrottled } from "@/lib/services/supplier-health.service";
+import { runReconciliationThrottled } from "@/lib/services/reconciliation.service";
+import {
+  runHousekeepingThrottled,
+  reconcileStockCountersThrottled,
+} from "@/lib/jobs/housekeeping.job";
+import { startBalanceRefreshWorker } from "@/lib/jobs/balance-refresh.worker";
 
 export {
   SYNC_INTERVAL_OPTIONS,
@@ -100,6 +106,16 @@ export async function runDueSupplierSyncs(): Promise<{
   // Same throttle pattern: warns when a supplier keeps failing or silently
   // stopped refreshing, which no balance check can detect.
   await runSupplierSyncHealthAlertsThrottled();
+  // Orders stuck in PROCESSING/RECONCILIATION hold customer money and have no
+  // other owner; verified deposits without a wallet credit are healed here too.
+  // A failing sweep must not fail the catalog tick either.
+  await runReconciliationThrottled();
+  // Unpaid deposit intents would otherwise stay PENDING forever, and provider
+  // logs would grow without bound. Throttled to once per hour.
+  await runHousekeepingThrottled();
+  // Own stock counters are derived from the uploaded accounts; a crashed import
+  // or a settled order must not leave the storefront selling phantom units.
+  await reconcileStockCountersThrottled();
 
   return { checked: due.length, ran, skipped, failed };
 }
@@ -115,6 +131,12 @@ const globalForSync = globalThis as unknown as {
 export function initInProcessSyncWorker(intervalMs = 30_000) {
   if (globalForSync.supplierSyncTimer) return;
   logger.info("[AutoSync] In-process supplier sync worker started");
+
+  // Consume the "Kiểm tra số dư" queue in this process too, so a plain
+  // `npm run dev` can run an admin balance check without a second terminal.
+  // BullMQ hands each job to exactly one consumer, so running this next to
+  // `npm run worker:sync` is safe.
+  startBalanceRefreshWorker();
 
   // Initial check after 3 seconds
   setTimeout(() => {

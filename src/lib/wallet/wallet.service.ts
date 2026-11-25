@@ -1,7 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/utils/db";
 import { d, money, roundMoney, computeProfit } from "@/lib/utils/money";
-import { ConflictError, InsufficientFundsError, NotFoundError } from "@/lib/utils/errors";
+import {
+  ConflictError,
+  InsufficientFundsError,
+  NotFoundError,
+} from "@/lib/utils/errors";
 import { pushEvent } from "@/lib/realtime/bus";
 
 type Tx = Prisma.TransactionClient;
@@ -37,13 +41,18 @@ function toSnapshot(wallet: {
   };
 }
 
-export async function getOrCreateWallet(userId: string, tx: Tx | typeof prisma = prisma) {
+export async function getOrCreateWallet(
+  userId: string,
+  tx: Tx | typeof prisma = prisma,
+) {
   const existing = await tx.wallet.findUnique({ where: { userId } });
   if (existing) return existing;
   return tx.wallet.create({ data: { userId } });
 }
 
-export async function getWalletSnapshot(userId: string): Promise<WalletSnapshot> {
+export async function getWalletSnapshot(
+  userId: string,
+): Promise<WalletSnapshot> {
   const wallet = await getOrCreateWallet(userId);
   return toSnapshot(wallet);
 }
@@ -61,7 +70,9 @@ async function lockWallet(tx: Tx, userId: string) {
     SELECT id FROM "Wallet" WHERE id = ${wallet.id} FOR UPDATE
   `;
   if (rows.length === 0) throw new NotFoundError("Ví");
-  const locked = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id } });
+  const locked = await tx.wallet.findUniqueOrThrow({
+    where: { id: wallet.id },
+  });
   return locked;
 }
 
@@ -106,73 +117,93 @@ function ledger(tx: Tx, entry: LedgerEntry) {
   });
 }
 
-/**
- * Credits a customer wallet. Used exclusively by verified payment settlement
- * and admin adjustments — never by anything the client can trigger directly.
- *
- * `idempotencyKey` is unique in the database, so a replayed webhook can never
- * credit the same deposit twice.
- */
-export async function creditWallet(params: {
+export interface CreditWalletParams {
   userId: string;
   amount: Prisma.Decimal | string;
   transactionType: "DEPOSIT" | "ADJUSTMENT" | "REFUND";
   referenceId?: string;
   idempotencyKey?: string;
   description?: string;
-}): Promise<WalletSnapshot> {
+}
+
+/**
+ * Credits a wallet inside a transaction owned by the caller.
+ *
+ * Payment settlement must commit "transaction verified" and "wallet credited"
+ * together, otherwise a crash in between leaves money that reached the bank
+ * account but never reached the customer wallet. Every other caller uses
+ * `creditWallet`, which opens its own transaction.
+ *
+ * `idempotencyKey` is unique in the database, so a replayed webhook can never
+ * credit the same deposit twice.
+ */
+export async function creditWalletTx(
+  tx: Tx,
+  params: CreditWalletParams,
+): Promise<WalletSnapshot> {
   const amount = roundMoney(params.amount.toString());
   if (!amount.isPositive()) throw new ConflictError("Số tiền phải lớn hơn 0");
 
   if (params.idempotencyKey) {
-    const existing = await prisma.walletTransaction.findUnique({
+    const existing = await tx.walletTransaction.findUnique({
       where: { idempotencyKey: params.idempotencyKey },
     });
     if (existing) {
-      const wallet = await prisma.wallet.findUniqueOrThrow({
+      const wallet = await tx.wallet.findUniqueOrThrow({
         where: { id: existing.walletId },
       });
       return toSnapshot(wallet);
     }
   }
 
-  const snapshot = await prisma.$transaction(async (tx) => {
-    const wallet = await lockWallet(tx, params.userId);
-    const before = d(wallet.balance.toString());
-    const reservedBefore = d(wallet.reservedBalance.toString());
-    const after = before.plus(amount);
+  const wallet = await lockWallet(tx, params.userId);
+  const before = d(wallet.balance.toString());
+  const reservedBefore = d(wallet.reservedBalance.toString());
+  const after = before.plus(amount);
 
-    const updated = await tx.wallet.update({
-      where: { id: wallet.id },
-      data: {
-        balance: after.toFixed(2),
-        totalDeposits:
-          params.transactionType === "DEPOSIT"
-            ? d(wallet.totalDeposits.toString()).plus(amount).toFixed(2)
-            : wallet.totalDeposits,
-        totalRefunded:
-          params.transactionType === "REFUND"
-            ? d(wallet.totalRefunded.toString()).plus(amount).toFixed(2)
-            : wallet.totalRefunded,
-      },
-    });
-
-    await ledger(tx, {
-      walletId: wallet.id,
-      userId: params.userId,
-      transactionType: params.transactionType,
-      amount,
-      balanceBefore: before,
-      balanceAfter: after,
-      reservedBefore,
-      reservedAfter: reservedBefore,
-      referenceId: params.referenceId ?? null,
-      idempotencyKey: params.idempotencyKey ?? null,
-      description: params.description ?? null,
-    });
-
-    return toSnapshot(updated);
+  const updated = await tx.wallet.update({
+    where: { id: wallet.id },
+    data: {
+      balance: after.toFixed(2),
+      totalDeposits:
+        params.transactionType === "DEPOSIT"
+          ? d(wallet.totalDeposits.toString()).plus(amount).toFixed(2)
+          : wallet.totalDeposits,
+      totalRefunded:
+        params.transactionType === "REFUND"
+          ? d(wallet.totalRefunded.toString()).plus(amount).toFixed(2)
+          : wallet.totalRefunded,
+    },
   });
+
+  await ledger(tx, {
+    walletId: wallet.id,
+    userId: params.userId,
+    transactionType: params.transactionType,
+    amount,
+    balanceBefore: before,
+    balanceAfter: after,
+    reservedBefore,
+    reservedAfter: reservedBefore,
+    referenceId: params.referenceId ?? null,
+    idempotencyKey: params.idempotencyKey ?? null,
+    description: params.description ?? null,
+  });
+
+  return toSnapshot(updated);
+}
+
+/**
+ * Credits a customer wallet in its own transaction. Used exclusively by verified
+ * payment settlement, reconciliation and admin adjustments — never by anything
+ * the client can trigger directly.
+ */
+export async function creditWallet(
+  params: CreditWalletParams,
+): Promise<WalletSnapshot> {
+  const snapshot = await prisma.$transaction((tx) =>
+    creditWalletTx(tx, params),
+  );
 
   pushEvent({
     type: "wallet.updated",
@@ -190,155 +221,184 @@ export async function creditWallet(params: {
  * unavailable. This lets a failed purchase release the hold without ever
  * having "removed" funds, which keeps the ledger auditable.
  */
-export async function reserveFunds(params: {
+export interface ReserveFundsParams {
   userId: string;
   orderId: string;
   amount: Prisma.Decimal | string;
   idempotencyKey?: string;
-}): Promise<WalletSnapshot> {
-  const amount = roundMoney(params.amount.toString());
-  if (!amount.isPositive()) throw new ConflictError("Số tiền giữ chỗ phải lớn hơn 0");
-
-  return prisma.$transaction(async (tx) => {
-    const wallet = await lockWallet(tx, params.userId);
-    const balance = d(wallet.balance.toString());
-    const reservedBefore = d(wallet.reservedBalance.toString());
-    const available = balance.minus(reservedBefore);
-
-    if (available.lessThan(amount)) {
-      throw new InsufficientFundsError(
-        `Số dư khả dụng không đủ. Cần ${money(amount)}đ, hiện có ${money(available)}đ`
-      );
-    }
-
-    // The unique constraint on orderId makes a duplicate reservation impossible
-    // even if two requests race past the availability check.
-    const existing = await tx.walletReservation.findUnique({
-      where: { orderId: params.orderId },
-    });
-    if (existing) {
-      throw new ConflictError("Đơn hàng đã được giữ tiền trước đó");
-    }
-
-    const reservedAfter = reservedBefore.plus(amount);
-
-    await tx.walletReservation.create({
-      data: {
-        walletId: wallet.id,
-        orderId: params.orderId,
-        amount,
-        status: "RESERVED",
-      },
-    });
-
-    const updated = await tx.wallet.update({
-      where: { id: wallet.id },
-      data: { reservedBalance: reservedAfter.toFixed(2) },
-    });
-
-    await ledger(tx, {
-      walletId: wallet.id,
-      userId: params.userId,
-      transactionType: "RESERVATION",
-      amount,
-      balanceBefore: balance,
-      balanceAfter: balance,
-      reservedBefore,
-      reservedAfter,
-      referenceId: params.orderId,
-      idempotencyKey: params.idempotencyKey ?? null,
-      description: `Giữ tiền cho đơn hàng`,
-    });
-
-    return toSnapshot(updated);
-  });
 }
 
 /**
- * Converts a reservation into a real charge.
- *
- * `amount` may be lower than the reservation when only part of the order could
- * be fulfilled; the remainder is returned by releasing the difference.
+ * Reserves money for an order inside the caller's transaction, so creating the
+ * order and holding the funds either both commit or neither does. An order row
+ * without a reservation (or the reverse) is a stuck order nobody can settle.
  */
-export async function captureFunds(params: {
+export async function reserveFundsTx(
+  tx: Tx,
+  params: ReserveFundsParams,
+): Promise<WalletSnapshot> {
+  const amount = roundMoney(params.amount.toString());
+  if (!amount.isPositive())
+    throw new ConflictError("Số tiền giữ chỗ phải lớn hơn 0");
+
+  const wallet = await lockWallet(tx, params.userId);
+  const balance = d(wallet.balance.toString());
+  const reservedBefore = d(wallet.reservedBalance.toString());
+  const available = balance.minus(reservedBefore);
+
+  if (available.lessThan(amount)) {
+    throw new InsufficientFundsError(
+      `Số dư khả dụng không đủ. Cần ${money(amount)}đ, hiện có ${money(available)}đ`,
+    );
+  }
+
+  // The unique constraint on orderId makes a duplicate reservation impossible
+  // even if two requests race past the availability check.
+  const existing = await tx.walletReservation.findUnique({
+    where: { orderId: params.orderId },
+  });
+  if (existing) {
+    throw new ConflictError("Đơn hàng đã được giữ tiền trước đó");
+  }
+
+  const reservedAfter = reservedBefore.plus(amount);
+
+  await tx.walletReservation.create({
+    data: {
+      walletId: wallet.id,
+      orderId: params.orderId,
+      amount,
+      status: "RESERVED",
+    },
+  });
+
+  const updated = await tx.wallet.update({
+    where: { id: wallet.id },
+    data: { reservedBalance: reservedAfter.toFixed(2) },
+  });
+
+  await ledger(tx, {
+    walletId: wallet.id,
+    userId: params.userId,
+    transactionType: "RESERVATION",
+    amount,
+    balanceBefore: balance,
+    balanceAfter: balance,
+    reservedBefore,
+    reservedAfter,
+    referenceId: params.orderId,
+    idempotencyKey: params.idempotencyKey ?? null,
+    description: `Giữ tiền cho đơn hàng`,
+  });
+
+  return toSnapshot(updated);
+}
+
+/** Reserves money for an order in its own transaction. */
+export async function reserveFunds(
+  params: ReserveFundsParams,
+): Promise<WalletSnapshot> {
+  return prisma.$transaction((tx) => reserveFundsTx(tx, params));
+}
+
+export interface CaptureFundsParams {
   userId: string;
   orderId: string;
   amount: Prisma.Decimal | string;
   description?: string;
-}): Promise<WalletSnapshot> {
+}
+
+/**
+ * Converts a reservation into a real charge inside the caller's transaction, so
+ * the money is taken in the same commit that stores the delivered credentials.
+ *
+ * `amount` may be lower than the reservation when only part of the order could
+ * be fulfilled; the remainder is returned by releasing the difference.
+ */
+export async function captureFundsTx(
+  tx: Tx,
+  params: CaptureFundsParams,
+): Promise<WalletSnapshot> {
   const amount = roundMoney(params.amount.toString());
 
-  const snapshot = await prisma.$transaction(async (tx) => {
-    const wallet = await lockWallet(tx, params.userId);
-    const reservation = await tx.walletReservation.findUnique({
-      where: { orderId: params.orderId },
-    });
-    if (!reservation) throw new NotFoundError("Bản ghi giữ tiền");
-    if (reservation.status === "CAPTURED") {
-      throw new ConflictError("Đơn hàng đã được chốt tiền");
-    }
-    if (reservation.status === "RELEASED") {
-      throw new ConflictError("Bản ghi giữ tiền đã được giải phóng");
-    }
-    if (amount.greaterThan(d(reservation.amount.toString()))) {
-      throw new ConflictError("Số tiền chốt vượt quá số tiền đã giữ");
-    }
+  const wallet = await lockWallet(tx, params.userId);
+  const reservation = await tx.walletReservation.findUnique({
+    where: { orderId: params.orderId },
+  });
+  if (!reservation) throw new NotFoundError("Bản ghi giữ tiền");
+  if (reservation.status === "CAPTURED") {
+    throw new ConflictError("Đơn hàng đã được chốt tiền");
+  }
+  if (reservation.status === "RELEASED") {
+    throw new ConflictError("Bản ghi giữ tiền đã được giải phóng");
+  }
+  if (amount.greaterThan(d(reservation.amount.toString()))) {
+    throw new ConflictError("Số tiền chốt vượt quá số tiền đã giữ");
+  }
 
-    const balanceBefore = d(wallet.balance.toString());
-    const reservedBefore = d(wallet.reservedBalance.toString());
+  const balanceBefore = d(wallet.balance.toString());
+  const reservedBefore = d(wallet.reservedBalance.toString());
 
-    const releasedPortion = d(reservation.amount.toString()).minus(amount);
-    const balanceAfter = balanceBefore.minus(amount);
-    const reservedAfter = reservedBefore.minus(reservation.amount.toString());
+  const releasedPortion = d(reservation.amount.toString()).minus(amount);
+  const balanceAfter = balanceBefore.minus(amount);
+  const reservedAfter = reservedBefore.minus(reservation.amount.toString());
 
-    if (balanceAfter.isNegative()) {
-      throw new InsufficientFundsError("Số dư ví không đủ để chốt giao dịch");
-    }
+  if (balanceAfter.isNegative()) {
+    throw new InsufficientFundsError("Số dư ví không đủ để chốt giao dịch");
+  }
 
-    await tx.walletReservation.update({
-      where: { orderId: params.orderId },
-      data: { status: "CAPTURED", settledAt: new Date() },
-    });
+  await tx.walletReservation.update({
+    where: { orderId: params.orderId },
+    data: { status: "CAPTURED", settledAt: new Date() },
+  });
 
-    const updated = await tx.wallet.update({
-      where: { id: wallet.id },
-      data: {
-        balance: balanceAfter.toFixed(2),
-        reservedBalance: reservedAfter.toFixed(2),
-        totalSpent: d(wallet.totalSpent.toString()).plus(amount).toFixed(2),
-      },
-    });
+  const updated = await tx.wallet.update({
+    where: { id: wallet.id },
+    data: {
+      balance: balanceAfter.toFixed(2),
+      reservedBalance: reservedAfter.toFixed(2),
+      totalSpent: d(wallet.totalSpent.toString()).plus(amount).toFixed(2),
+    },
+  });
 
+  await ledger(tx, {
+    walletId: wallet.id,
+    userId: params.userId,
+    transactionType: "CAPTURE",
+    amount,
+    balanceBefore,
+    balanceAfter,
+    reservedBefore,
+    reservedAfter,
+    referenceId: params.orderId,
+    description: params.description ?? "Chốt tiền đơn hàng",
+  });
+
+  if (releasedPortion.isPositive()) {
     await ledger(tx, {
       walletId: wallet.id,
       userId: params.userId,
-      transactionType: "CAPTURE",
-      amount,
-      balanceBefore,
+      transactionType: "RELEASE",
+      amount: releasedPortion,
+      balanceBefore: balanceAfter,
       balanceAfter,
-      reservedBefore,
+      reservedBefore: reservedAfter.plus(releasedPortion),
       reservedAfter,
       referenceId: params.orderId,
-      description: params.description ?? "Chốt tiền đơn hàng",
+      description: "Giải phóng phần tiền không dùng tới",
     });
+  }
 
-    if (releasedPortion.isPositive()) {
-      await ledger(tx, {
-        walletId: wallet.id,
-        userId: params.userId,
-        transactionType: "RELEASE",
-        amount: releasedPortion,
-        balanceBefore: balanceAfter,
-        balanceAfter,
-        reservedBefore: reservedAfter.plus(releasedPortion),
-        reservedAfter,
-        referenceId: params.orderId,
-        description: "Giải phóng phần tiền không dùng tới",
-      });
-    }
+  return toSnapshot(updated);
+}
 
-    return toSnapshot(updated);
-  });
+/** Converts a reservation into a real charge in its own transaction. */
+export async function captureFunds(
+  params: CaptureFundsParams,
+): Promise<WalletSnapshot> {
+  const snapshot = await prisma.$transaction((tx) =>
+    captureFundsTx(tx, params),
+  );
 
   pushEvent({
     type: "wallet.updated",
@@ -349,51 +409,71 @@ export async function captureFunds(params: {
   return snapshot;
 }
 
-/** Drops a reservation without charging anything. */
-export async function releaseFunds(params: {
+export interface ReleaseFundsParams {
   userId: string;
   orderId: string;
   reason?: string;
-}): Promise<WalletSnapshot> {
-  const snapshot = await prisma.$transaction(async (tx) => {
-    const wallet = await lockWallet(tx, params.userId);
-    const reservation = await tx.walletReservation.findUnique({
-      where: { orderId: params.orderId },
-    });
-    if (!reservation) throw new NotFoundError("Bản ghi giữ tiền");
-    if (reservation.status !== "RESERVED") {
-      return toSnapshot(wallet);
-    }
+}
 
-    const balance = d(wallet.balance.toString());
-    const reservedBefore = d(wallet.reservedBalance.toString());
-    const reservedAfter = reservedBefore.minus(reservation.amount.toString());
-
-    await tx.walletReservation.update({
-      where: { orderId: params.orderId },
-      data: { status: "RELEASED", settledAt: new Date() },
-    });
-
-    const updated = await tx.wallet.update({
-      where: { id: wallet.id },
-      data: { reservedBalance: (reservedAfter.isNegative() ? 0 : reservedAfter).toFixed(2) },
-    });
-
-    await ledger(tx, {
-      walletId: wallet.id,
-      userId: params.userId,
-      transactionType: "RELEASE",
-      amount: reservation.amount,
-      balanceBefore: balance,
-      balanceAfter: balance,
-      reservedBefore,
-      reservedAfter,
-      referenceId: params.orderId,
-      description: params.reason ?? "Giải phóng tiền giữ chỗ",
-    });
-
-    return toSnapshot(updated);
+/**
+ * Drops a reservation without charging anything, inside the caller's
+ * transaction. Used together with the order status change so a failed order can
+ * never keep the customer's money held.
+ */
+export async function releaseFundsTx(
+  tx: Tx,
+  params: ReleaseFundsParams,
+): Promise<WalletSnapshot> {
+  const wallet = await lockWallet(tx, params.userId);
+  const reservation = await tx.walletReservation.findUnique({
+    where: { orderId: params.orderId },
   });
+  if (!reservation) throw new NotFoundError("Bản ghi giữ tiền");
+  if (reservation.status !== "RESERVED") {
+    return toSnapshot(wallet);
+  }
+
+  const balance = d(wallet.balance.toString());
+  const reservedBefore = d(wallet.reservedBalance.toString());
+  const reservedAfter = reservedBefore.minus(reservation.amount.toString());
+
+  await tx.walletReservation.update({
+    where: { orderId: params.orderId },
+    data: { status: "RELEASED", settledAt: new Date() },
+  });
+
+  const updated = await tx.wallet.update({
+    where: { id: wallet.id },
+    data: {
+      reservedBalance: (reservedAfter.isNegative() ? 0 : reservedAfter).toFixed(
+        2,
+      ),
+    },
+  });
+
+  await ledger(tx, {
+    walletId: wallet.id,
+    userId: params.userId,
+    transactionType: "RELEASE",
+    amount: reservation.amount,
+    balanceBefore: balance,
+    balanceAfter: balance,
+    reservedBefore,
+    reservedAfter,
+    referenceId: params.orderId,
+    description: params.reason ?? "Giải phóng tiền giữ chỗ",
+  });
+
+  return toSnapshot(updated);
+}
+
+/** Drops a reservation without charging anything. */
+export async function releaseFunds(
+  params: ReleaseFundsParams,
+): Promise<WalletSnapshot> {
+  const snapshot = await prisma.$transaction((tx) =>
+    releaseFundsTx(tx, params),
+  );
 
   pushEvent({
     type: "wallet.updated",
@@ -437,7 +517,7 @@ export interface LedgerRow {
 
 export async function listWalletTransactions(
   userId: string,
-  options: { page?: number; limit?: number; type?: string } = {}
+  options: { page?: number; limit?: number; type?: string } = {},
 ): Promise<{ items: LedgerRow[]; total: number }> {
   const page = Math.max(1, options.page ?? 1);
   const limit = Math.min(100, Math.max(1, options.limit ?? 20));
@@ -486,7 +566,8 @@ export async function adjustWalletBalance(params: {
   actorId?: string;
 }): Promise<WalletSnapshot> {
   const amount = roundMoney(params.amount.toString());
-  if (!amount.isPositive()) throw new ConflictError("Số tiền điều chỉnh phải lớn hơn 0");
+  if (!amount.isPositive())
+    throw new ConflictError("Số tiền điều chỉnh phải lớn hơn 0");
 
   const snapshot = await prisma.$transaction(async (tx) => {
     const wallet = await lockWallet(tx, params.userId);
@@ -500,7 +581,7 @@ export async function adjustWalletBalance(params: {
       const available = before.minus(reservedBefore);
       if (amount.greaterThan(available)) {
         throw new InsufficientFundsError(
-          `Số dư khả dụng không đủ để trừ tiền. Hiện có ${money(available)}đ`
+          `Số dư khả dụng không đủ để trừ tiền. Hiện có ${money(available)}đ`,
         );
       }
       after = before.minus(amount);

@@ -33,6 +33,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { toast } from "sonner";
 
 export default function AdminUsersPage() {
@@ -41,13 +42,16 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [roleFilter, setRoleFilter] = useState("ALL");
 
   const filtersRef = useRef({
     page: 1,
+    pageSize: 15,
     statusFilter: "ALL",
     roleFilter: "ALL",
     search: "",
@@ -56,11 +60,12 @@ export default function AdminUsersPage() {
   useEffect(() => {
     filtersRef.current = {
       page,
+      pageSize,
       statusFilter,
       roleFilter,
       search,
     };
-  }, [page, statusFilter, roleFilter, search]);
+  }, [page, pageSize, statusFilter, roleFilter, search]);
 
   // Detail Modal State
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -76,7 +81,9 @@ export default function AdminUsersPage() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Adjust Balance State
-  const [adjustOperation, setAdjustOperation] = useState<"ADD" | "SUBTRACT">("ADD");
+  const [adjustOperation, setAdjustOperation] = useState<"ADD" | "SUBTRACT">(
+    "ADD",
+  );
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjusting, setAdjusting] = useState(false);
@@ -101,7 +108,7 @@ export default function AdminUsersPage() {
       try {
         const params = new URLSearchParams({
           page: activeFilters.page.toString(),
-          limit: "15",
+          limit: activeFilters.pageSize.toString(),
           search: activeFilters.search,
           status: activeFilters.statusFilter,
           role: activeFilters.roleFilter,
@@ -113,8 +120,11 @@ export default function AdminUsersPage() {
           setUsers(json.data?.items || []);
           setSummary(json.data?.summary || {});
           setTotalPages(json.data?.pagination?.totalPages || 1);
+          setTotal(json.data?.pagination?.total || 0);
         } else {
-          toast.error(json.error?.message || "Không thể tải danh sách khách hàng");
+          toast.error(
+            json.error?.message || "Không thể tải danh sách khách hàng",
+          );
         }
       } catch {
         toast.error("Lỗi kết nối khi tải danh sách");
@@ -125,7 +135,7 @@ export default function AdminUsersPage() {
         setIsRefreshing(false);
       }
     },
-    []
+    [],
   );
 
   // Initial load
@@ -227,18 +237,22 @@ export default function AdminUsersPage() {
 
     setAdjusting(true);
     try {
-      const res = await fetch(`/api/admin/users/${selectedUserId}/adjust-balance`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: numAmount,
-          operation: adjustOperation,
-          reason: adjustReason.trim(),
-        }),
-      });
+      const res = await fetch(
+        `/api/admin/users/${selectedUserId}/adjust-balance`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: numAmount,
+            operation: adjustOperation,
+            reason: adjustReason.trim(),
+          }),
+        },
+      );
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || "Lỗi điều chỉnh số dư");
+      if (!res.ok)
+        throw new Error(json.error?.message || "Lỗi điều chỉnh số dư");
 
       toast.success(json.data?.message || "Điều chỉnh số dư thành công!");
       setAdjustAmount("");
@@ -263,7 +277,7 @@ export default function AdminUsersPage() {
 
     // Optimistic update
     setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u))
+      prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u)),
     );
 
     try {
@@ -273,7 +287,8 @@ export default function AdminUsersPage() {
         body: JSON.stringify({ status: nextStatus }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || "Lỗi thay đổi trạng thái");
+      if (!res.ok)
+        throw new Error(json.error?.message || "Lỗi thay đổi trạng thái");
 
       toast.success(`Đã chuyển trạng thái sang ${nextStatus}`);
       fetchUsers({ silent: true });
@@ -291,13 +306,17 @@ export default function AdminUsersPage() {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-black">Quản Lý Khách Hàng</h1>
             {isRefreshing && (
-              <Badge variant="outline" className="text-[10px] text-primary border-primary/30 animate-pulse">
+              <Badge
+                variant="outline"
+                className="text-[10px] text-primary border-primary/30 animate-pulse"
+              >
                 Đang cập nhật live...
               </Badge>
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Tra cứu hồ sơ khách hàng, số dư ví, lịch sử nạp, đơn mua và điều chỉnh số dư tài khoản.
+            Tra cứu hồ sơ khách hàng, số dư ví, lịch sử nạp, đơn mua và điều
+            chỉnh số dư tài khoản.
           </p>
         </div>
         <Button
@@ -307,7 +326,9 @@ export default function AdminUsersPage() {
           disabled={loading || isRefreshing}
           className="h-8 text-xs font-semibold gap-1.5"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing || loading ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${isRefreshing || loading ? "animate-spin" : ""}`}
+          />
           Làm mới
         </Button>
       </div>
@@ -316,8 +337,12 @@ export default function AdminUsersPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border bg-card p-4 shadow-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-muted-foreground block">Tổng khách hàng</span>
-            <span className="text-2xl font-black text-foreground">{summary.totalUsers || 0}</span>
+            <span className="text-xs text-muted-foreground block">
+              Tổng khách hàng
+            </span>
+            <span className="text-2xl font-black text-foreground">
+              {summary.totalUsers || 0}
+            </span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
             <Users className="h-5 w-5" />
@@ -326,8 +351,12 @@ export default function AdminUsersPage() {
 
         <div className="rounded-2xl border bg-card p-4 shadow-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-muted-foreground block">Đang hoạt động</span>
-            <span className="text-2xl font-black text-emerald-600">{summary.activeUsers || 0}</span>
+            <span className="text-xs text-muted-foreground block">
+              Đang hoạt động
+            </span>
+            <span className="text-2xl font-black text-emerald-600">
+              {summary.activeUsers || 0}
+            </span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
             <ShieldCheck className="h-5 w-5" />
@@ -336,8 +365,12 @@ export default function AdminUsersPage() {
 
         <div className="rounded-2xl border bg-card p-4 shadow-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-muted-foreground block">Tài khoản bị khóa</span>
-            <span className="text-2xl font-black text-rose-600">{summary.lockedUsers || 0}</span>
+            <span className="text-xs text-muted-foreground block">
+              Tài khoản bị khóa
+            </span>
+            <span className="text-2xl font-black text-rose-600">
+              {summary.lockedUsers || 0}
+            </span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center font-bold">
             <Lock className="h-5 w-5" />
@@ -346,7 +379,9 @@ export default function AdminUsersPage() {
 
         <div className="rounded-2xl border bg-card p-4 shadow-sm flex items-center justify-between">
           <div>
-            <span className="text-xs text-muted-foreground block">Tổng tiền ví khách</span>
+            <span className="text-xs text-muted-foreground block">
+              Tổng tiền ví khách
+            </span>
             <span className="text-2xl font-black text-amber-600 dark:text-amber-400">
               {Number(summary.totalWalletBalance || 0).toLocaleString("vi-VN")}đ
             </span>
@@ -448,19 +483,29 @@ export default function AdminUsersPage() {
               </thead>
               <tbody className="divide-y">
                 {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-muted/30 transition-colors">
+                  <tr
+                    key={u.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
                     <td className="py-3 px-4">
                       <div className="font-bold text-foreground">{u.email}</div>
-                      <div className="text-[11px] text-muted-foreground">{u.fullName}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {u.fullName}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
-                      <Badge variant={u.role === "ADMIN" ? "default" : "outline"} className="text-[10px]">
+                      <Badge
+                        variant={u.role === "ADMIN" ? "default" : "outline"}
+                        className="text-[10px]"
+                      >
                         {u.role}
                       </Badge>
                     </td>
                     <td className="py-3 px-4">
                       <Badge
-                        variant={u.status === "ACTIVE" ? "default" : "destructive"}
+                        variant={
+                          u.status === "ACTIVE" ? "default" : "destructive"
+                        }
                         className={`text-[10px] ${
                           u.status === "ACTIVE"
                             ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
@@ -516,9 +561,17 @@ export default function AdminUsersPage() {
                               ? "text-rose-600 hover:text-rose-700 hover:bg-rose-50"
                               : "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
                           }`}
-                          title={u.status === "ACTIVE" ? "Khóa tài khoản" : "Mở khóa tài khoản"}
+                          title={
+                            u.status === "ACTIVE"
+                              ? "Khóa tài khoản"
+                              : "Mở khóa tài khoản"
+                          }
                         >
-                          {u.status === "ACTIVE" ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                          {u.status === "ACTIVE" ? (
+                            <Lock className="h-3.5 w-3.5" />
+                          ) : (
+                            <Unlock className="h-3.5 w-3.5" />
+                          )}
                         </Button>
                       </div>
                     </td>
@@ -530,41 +583,23 @@ export default function AdminUsersPage() {
         )}
 
         {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between p-3 border-t bg-muted/20 text-xs">
-            <span className="text-muted-foreground">
-              Trang {page} / {totalPages}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const p = Math.max(1, page - 1);
-                  setPage(p);
-                  fetchUsers({ filters: { page: p } });
-                }}
-                disabled={page <= 1}
-                className="h-7 text-xs"
-              >
-                Trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const p = Math.min(totalPages, page + 1);
-                  setPage(p);
-                  fetchUsers({ filters: { page: p } });
-                }}
-                disabled={page >= totalPages}
-                className="h-7 text-xs"
-              >
-                Sau
-              </Button>
-            </div>
-          </div>
-        )}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          loading={loading || isRefreshing}
+          itemLabel="khách hàng"
+          onPageChange={(next) => {
+            setPage(next);
+            fetchUsers({ filters: { page: next } });
+          }}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+            fetchUsers({ filters: { page: 1, pageSize: size } });
+          }}
+        />
       </div>
 
       {/* User Detail & Edit Modal with Tabs */}
@@ -581,7 +616,8 @@ export default function AdminUsersPage() {
                 )}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Xem toàn bộ thông tin tài khoản, ví tiền, lịch sử nạp tiền, đơn mua hàng và sổ cái kiểm toán.
+                Xem toàn bộ thông tin tài khoản, ví tiền, lịch sử nạp tiền, đơn
+                mua hàng và sổ cái kiểm toán.
               </DialogDescription>
             </DialogHeader>
 
@@ -590,7 +626,9 @@ export default function AdminUsersPage() {
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
               </div>
             ) : !selectedUserDetail ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">Không tìm thấy dữ liệu</div>
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                Không tìm thấy dữ liệu
+              </div>
             ) : (
               <div className="space-y-4 pt-1">
                 {/* Horizontal Tab Navigation */}
@@ -615,7 +653,9 @@ export default function AdminUsersPage() {
                             : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
                         }`}
                       >
-                        <Icon className={`h-4 w-4 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
+                        <Icon
+                          className={`h-4 w-4 ${isActive ? "text-primary" : "text-muted-foreground"}`}
+                        />
                         {tab.label}
                       </button>
                     );
@@ -627,35 +667,60 @@ export default function AdminUsersPage() {
                   <div className="space-y-4 pt-1">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                       <div className="rounded-xl border bg-muted/40 p-3">
-                        <span className="text-[10px] text-muted-foreground block">Số dư khả dụng</span>
+                        <span className="text-[10px] text-muted-foreground block">
+                          Số dư khả dụng
+                        </span>
                         <span className="font-black text-base text-primary block mt-0.5">
-                          {Number(selectedUserDetail.wallet.availableBalance || 0).toLocaleString("vi-VN")}đ
+                          {Number(
+                            selectedUserDetail.wallet.availableBalance || 0,
+                          ).toLocaleString("vi-VN")}
+                          đ
                         </span>
                       </div>
                       <div className="rounded-xl border bg-muted/40 p-3">
-                        <span className="text-[10px] text-muted-foreground block">Tiền đang giữ (Đơn)</span>
+                        <span className="text-[10px] text-muted-foreground block">
+                          Tiền đang giữ (Đơn)
+                        </span>
                         <span className="font-bold text-base text-amber-600 block mt-0.5">
-                          {Number(selectedUserDetail.wallet.reservedBalance || 0).toLocaleString("vi-VN")}đ
+                          {Number(
+                            selectedUserDetail.wallet.reservedBalance || 0,
+                          ).toLocaleString("vi-VN")}
+                          đ
                         </span>
                       </div>
                       <div className="rounded-xl border bg-muted/40 p-3">
-                        <span className="text-[10px] text-muted-foreground block">Tổng tiền đã nạp</span>
+                        <span className="text-[10px] text-muted-foreground block">
+                          Tổng tiền đã nạp
+                        </span>
                         <span className="font-bold text-base text-emerald-600 block mt-0.5">
-                          {Number(selectedUserDetail.wallet.totalDeposits || 0).toLocaleString("vi-VN")}đ
+                          {Number(
+                            selectedUserDetail.wallet.totalDeposits || 0,
+                          ).toLocaleString("vi-VN")}
+                          đ
                         </span>
                       </div>
                       <div className="rounded-xl border bg-muted/40 p-3">
-                        <span className="text-[10px] text-muted-foreground block">Tổng chi tiêu</span>
+                        <span className="text-[10px] text-muted-foreground block">
+                          Tổng chi tiêu
+                        </span>
                         <span className="font-bold text-base text-foreground block mt-0.5">
-                          {Number(selectedUserDetail.wallet.totalSpent || 0).toLocaleString("vi-VN")}đ
+                          {Number(
+                            selectedUserDetail.wallet.totalSpent || 0,
+                          ).toLocaleString("vi-VN")}
+                          đ
                         </span>
                       </div>
                     </div>
 
-                    <form onSubmit={handleSaveProfile} className="space-y-3.5 border-t pt-3.5 text-xs">
+                    <form
+                      onSubmit={handleSaveProfile}
+                      className="space-y-3.5 border-t pt-3.5 text-xs"
+                    >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div className="space-y-1">
-                          <label className="font-semibold text-muted-foreground">Họ và tên</label>
+                          <label className="font-semibold text-muted-foreground">
+                            Họ và tên
+                          </label>
                           <Input
                             value={editFullName}
                             onChange={(e) => setEditFullName(e.target.value)}
@@ -665,7 +730,9 @@ export default function AdminUsersPage() {
                         </div>
 
                         <div className="space-y-1">
-                          <label className="font-semibold text-muted-foreground">Email đăng nhập</label>
+                          <label className="font-semibold text-muted-foreground">
+                            Email đăng nhập
+                          </label>
                           <Input
                             value={selectedUserDetail.profile.email}
                             disabled
@@ -676,27 +743,41 @@ export default function AdminUsersPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div className="space-y-1">
-                          <label className="font-semibold text-muted-foreground">Trạng thái tài khoản</label>
+                          <label className="font-semibold text-muted-foreground">
+                            Trạng thái tài khoản
+                          </label>
                           <select
                             value={editStatus}
                             onChange={(e) => setEditStatus(e.target.value)}
                             className="w-full h-9 px-3 rounded-lg border bg-background text-xs font-semibold focus:ring-1 focus:ring-primary"
                           >
-                            <option value="ACTIVE">ACTIVE (Hoạt động bình thường)</option>
-                            <option value="LOCKED">LOCKED (Khóa đăng nhập)</option>
-                            <option value="SUSPENDED">SUSPENDED (Tạm ngưng do vi phạm)</option>
+                            <option value="ACTIVE">
+                              ACTIVE (Hoạt động bình thường)
+                            </option>
+                            <option value="LOCKED">
+                              LOCKED (Khóa đăng nhập)
+                            </option>
+                            <option value="SUSPENDED">
+                              SUSPENDED (Tạm ngưng do vi phạm)
+                            </option>
                           </select>
                         </div>
 
                         <div className="space-y-1">
-                          <label className="font-semibold text-muted-foreground">Vai trò phân quyền</label>
+                          <label className="font-semibold text-muted-foreground">
+                            Vai trò phân quyền
+                          </label>
                           <select
                             value={editRole}
                             onChange={(e) => setEditRole(e.target.value)}
                             className="w-full h-9 px-3 rounded-lg border bg-background text-xs font-semibold focus:ring-1 focus:ring-primary"
                           >
-                            <option value="USER">USER (Khách hàng thông thường)</option>
-                            <option value="ADMIN">ADMIN (Quản trị viên hệ thống)</option>
+                            <option value="USER">
+                              USER (Khách hàng thông thường)
+                            </option>
+                            <option value="ADMIN">
+                              ADMIN (Quản trị viên hệ thống)
+                            </option>
                           </select>
                         </div>
                       </div>
@@ -715,8 +796,15 @@ export default function AdminUsersPage() {
                       </div>
 
                       <div className="flex justify-end pt-2">
-                        <Button type="submit" disabled={savingProfile} size="sm" className="text-xs font-bold px-4">
-                          {savingProfile && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                        <Button
+                          type="submit"
+                          disabled={savingProfile}
+                          size="sm"
+                          className="text-xs font-bold px-4"
+                        >
+                          {savingProfile && (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          )}
                           Lưu thay đổi hồ sơ
                         </Button>
                       </div>
@@ -733,13 +821,17 @@ export default function AdminUsersPage() {
                         Lưu ý điều chỉnh số dư thủ công:
                       </div>
                       <p className="text-[11px] leading-relaxed">
-                        Thao tác cộng hoặc trừ tiền sẽ được ghi vào sổ cái (Ledger) kiểm toán vĩnh viễn với mã giao dịch ADJUSTMENT và lưu vết Admin thực hiện.
+                        Thao tác cộng hoặc trừ tiền sẽ được ghi vào sổ cái
+                        (Ledger) kiểm toán vĩnh viễn với mã giao dịch ADJUSTMENT
+                        và lưu vết Admin thực hiện.
                       </p>
                     </div>
 
                     <form onSubmit={handleAdjustBalance} className="space-y-4">
                       <div className="space-y-1.5">
-                        <label className="font-semibold text-muted-foreground">Loại thao tác:</label>
+                        <label className="font-semibold text-muted-foreground">
+                          Loại thao tác:
+                        </label>
                         <div className="grid grid-cols-2 gap-3">
                           <button
                             type="button"
@@ -750,8 +842,7 @@ export default function AdminUsersPage() {
                                 : "bg-muted/40 hover:bg-muted"
                             }`}
                           >
-                            <PlusCircle className="h-4 w-4" />
-                            + Cộng tiền vào ví
+                            <PlusCircle className="h-4 w-4" />+ Cộng tiền vào ví
                           </button>
                           <button
                             type="button"
@@ -762,14 +853,15 @@ export default function AdminUsersPage() {
                                 : "bg-muted/40 hover:bg-muted"
                             }`}
                           >
-                            <MinusCircle className="h-4 w-4" />
-                            - Trừ bớt tiền ví
+                            <MinusCircle className="h-4 w-4" />- Trừ bớt tiền ví
                           </button>
                         </div>
                       </div>
 
                       <div className="space-y-1">
-                        <label className="font-semibold text-muted-foreground">Số tiền (VNĐ):</label>
+                        <label className="font-semibold text-muted-foreground">
+                          Số tiền (VNĐ):
+                        </label>
                         <Input
                           type="number"
                           min="1000"
@@ -783,7 +875,9 @@ export default function AdminUsersPage() {
                       </div>
 
                       <div className="space-y-1">
-                        <label className="font-semibold text-muted-foreground">Lý do điều chỉnh (Bắt buộc):</label>
+                        <label className="font-semibold text-muted-foreground">
+                          Lý do điều chỉnh (Bắt buộc):
+                        </label>
                         <Input
                           value={adjustReason}
                           onChange={(e) => setAdjustReason(e.target.value)}
@@ -799,11 +893,16 @@ export default function AdminUsersPage() {
                           disabled={adjusting}
                           size="sm"
                           className={`text-xs font-bold px-4 ${
-                            adjustOperation === "ADD" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"
+                            adjustOperation === "ADD"
+                              ? "bg-emerald-600 hover:bg-emerald-700"
+                              : "bg-rose-600 hover:bg-rose-700"
                           }`}
                         >
-                          {adjusting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-                          Xác nhận {adjustOperation === "ADD" ? "Cộng tiền" : "Trừ tiền"}
+                          {adjusting && (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          )}
+                          Xác nhận{" "}
+                          {adjustOperation === "ADD" ? "Cộng tiền" : "Trừ tiền"}
                         </Button>
                       </div>
                     </form>
@@ -814,7 +913,9 @@ export default function AdminUsersPage() {
                 {activeTab === "deposits" && (
                   <div className="space-y-3 pt-1">
                     {selectedUserDetail.deposits.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-muted-foreground">Khách hàng chưa có giao dịch nạp tiền nào.</div>
+                      <div className="py-10 text-center text-xs text-muted-foreground">
+                        Khách hàng chưa có giao dịch nạp tiền nào.
+                      </div>
                     ) : (
                       <div className="overflow-x-auto max-h-96 border rounded-xl">
                         <table className="w-full text-xs text-left">
@@ -831,19 +932,36 @@ export default function AdminUsersPage() {
                           <tbody className="divide-y">
                             {selectedUserDetail.deposits.map((d: any) => (
                               <tr key={d.id} className="hover:bg-muted/20">
-                                <td className="p-3 font-mono font-bold">{d.paymentCode}</td>
-                                <td className="p-3 font-semibold">{Number(d.amount).toLocaleString("vi-VN")}đ</td>
+                                <td className="p-3 font-mono font-bold">
+                                  {d.paymentCode}
+                                </td>
+                                <td className="p-3 font-semibold">
+                                  {Number(d.amount).toLocaleString("vi-VN")}đ
+                                </td>
                                 <td className="p-3 font-bold text-emerald-600">
-                                  {d.receivedAmount ? `${Number(d.receivedAmount).toLocaleString("vi-VN")}đ` : "-"}
+                                  {d.receivedAmount
+                                    ? `${Number(d.receivedAmount).toLocaleString("vi-VN")}đ`
+                                    : "-"}
                                 </td>
                                 <td className="p-3">
-                                  <Badge variant={d.status === "VERIFIED" ? "default" : "outline"} className="text-[10px]">
+                                  <Badge
+                                    variant={
+                                      d.status === "VERIFIED"
+                                        ? "default"
+                                        : "outline"
+                                    }
+                                    className="text-[10px]"
+                                  >
                                     {d.status}
                                   </Badge>
                                 </td>
-                                <td className="p-3 text-muted-foreground">{d.gateway}</td>
+                                <td className="p-3 text-muted-foreground">
+                                  {d.gateway}
+                                </td>
                                 <td className="p-3 text-muted-foreground whitespace-nowrap">
-                                  {new Date(d.createdAt).toLocaleString("vi-VN")}
+                                  {new Date(d.createdAt).toLocaleString(
+                                    "vi-VN",
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -858,7 +976,9 @@ export default function AdminUsersPage() {
                 {activeTab === "orders" && (
                   <div className="space-y-3 pt-1">
                     {selectedUserDetail.orders.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-muted-foreground">Khách hàng chưa mua đơn hàng nào.</div>
+                      <div className="py-10 text-center text-xs text-muted-foreground">
+                        Khách hàng chưa mua đơn hàng nào.
+                      </div>
                     ) : (
                       <div className="overflow-x-auto max-h-96 border rounded-xl">
                         <table className="w-full text-xs text-left">
@@ -875,17 +995,37 @@ export default function AdminUsersPage() {
                           <tbody className="divide-y">
                             {selectedUserDetail.orders.map((o: any) => (
                               <tr key={o.id} className="hover:bg-muted/20">
-                                <td className="p-3 font-mono font-bold">{o.orderCode}</td>
-                                <td className="p-3 font-medium max-w-[250px] truncate">{o.productName}</td>
-                                <td className="p-3 font-semibold">{o.quantity}</td>
-                                <td className="p-3 font-bold">{Number(o.totalAmount).toLocaleString("vi-VN")}đ</td>
+                                <td className="p-3 font-mono font-bold">
+                                  {o.orderCode}
+                                </td>
+                                <td className="p-3 font-medium max-w-[250px] truncate">
+                                  {o.productName}
+                                </td>
+                                <td className="p-3 font-semibold">
+                                  {o.quantity}
+                                </td>
+                                <td className="p-3 font-bold">
+                                  {Number(o.totalAmount).toLocaleString(
+                                    "vi-VN",
+                                  )}
+                                  đ
+                                </td>
                                 <td className="p-3">
-                                  <Badge variant={o.status === "SUCCESS" ? "default" : "outline"} className="text-[10px]">
+                                  <Badge
+                                    variant={
+                                      o.status === "SUCCESS"
+                                        ? "default"
+                                        : "outline"
+                                    }
+                                    className="text-[10px]"
+                                  >
                                     {o.status}
                                   </Badge>
                                 </td>
                                 <td className="p-3 text-muted-foreground whitespace-nowrap">
-                                  {new Date(o.createdAt).toLocaleString("vi-VN")}
+                                  {new Date(o.createdAt).toLocaleString(
+                                    "vi-VN",
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -900,7 +1040,9 @@ export default function AdminUsersPage() {
                 {activeTab === "ledger" && (
                   <div className="space-y-3 pt-1">
                     {selectedUserDetail.ledger.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-muted-foreground">Chưa có giao dịch ví nào được ghi nhận.</div>
+                      <div className="py-10 text-center text-xs text-muted-foreground">
+                        Chưa có giao dịch ví nào được ghi nhận.
+                      </div>
                     ) : (
                       <div className="overflow-x-auto max-h-96 border rounded-xl">
                         <table className="w-full text-xs text-left">
@@ -918,20 +1060,38 @@ export default function AdminUsersPage() {
                             {selectedUserDetail.ledger.map((l: any) => (
                               <tr key={l.id} className="hover:bg-muted/20">
                                 <td className="p-3">
-                                  <Badge variant="outline" className="text-[10px] font-mono">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-mono"
+                                  >
                                     {l.type}
                                   </Badge>
                                 </td>
                                 <td className="p-3 font-bold">
                                   {Number(l.amount).toLocaleString("vi-VN")}đ
                                 </td>
-                                <td className="p-3 text-muted-foreground">{Number(l.balanceBefore).toLocaleString("vi-VN")}đ</td>
-                                <td className="p-3 font-bold text-primary">{Number(l.balanceAfter).toLocaleString("vi-VN")}đ</td>
-                                <td className="p-3 text-muted-foreground max-w-[250px] truncate" title={l.description}>
+                                <td className="p-3 text-muted-foreground">
+                                  {Number(l.balanceBefore).toLocaleString(
+                                    "vi-VN",
+                                  )}
+                                  đ
+                                </td>
+                                <td className="p-3 font-bold text-primary">
+                                  {Number(l.balanceAfter).toLocaleString(
+                                    "vi-VN",
+                                  )}
+                                  đ
+                                </td>
+                                <td
+                                  className="p-3 text-muted-foreground max-w-[250px] truncate"
+                                  title={l.description}
+                                >
                                   {l.description || "-"}
                                 </td>
                                 <td className="p-3 text-muted-foreground whitespace-nowrap">
-                                  {new Date(l.createdAt).toLocaleString("vi-VN")}
+                                  {new Date(l.createdAt).toLocaleString(
+                                    "vi-VN",
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -945,7 +1105,12 @@ export default function AdminUsersPage() {
             )}
 
             <DialogFooter>
-              <Button variant="outline" size="sm" onClick={() => setSelectedUserId(null)} className="text-xs">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedUserId(null)}
+                className="text-xs"
+              >
                 Đóng
               </Button>
             </DialogFooter>

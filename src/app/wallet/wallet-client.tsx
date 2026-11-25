@@ -20,6 +20,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import Link from "next/link";
+import {
+  MAX_DEPOSIT_AMOUNT as MAX_DEPOSIT,
+  MIN_DEPOSIT_AMOUNT as MIN_DEPOSIT,
+  describeDepositRange,
+  isDepositAmountInRange,
+} from "@/lib/utils/deposit-amount";
 
 const PRESET_AMOUNTS = [50_000, 100_000, 200_000, 500_000, 1_000_000];
 
@@ -151,8 +157,8 @@ export function WalletClient() {
   }, [depositData, isExpired, isVerified]);
 
   const handleCreateDeposit = async () => {
-    if (!amount || amount < 10_000) {
-      toast.error("Số tiền nạp tối thiểu là 10.000 VNĐ");
+    if (!amount || !isDepositAmountInRange(amount)) {
+      toast.error(`Số tiền nạp phải trong khoảng ${describeDepositRange()}`);
       return;
     }
 
@@ -292,18 +298,38 @@ export function WalletClient() {
               </label>
               <Input
                 type="number"
-                min={10000}
+                min={MIN_DEPOSIT}
+                max={MAX_DEPOSIT}
                 step={10000}
                 value={amount || ""}
                 onChange={(e) => setAmount(Number(e.target.value))}
                 placeholder="Ví dụ: 150000"
                 className="h-10 text-sm font-bold"
               />
+              <p className="text-[10px] text-muted-foreground">
+                Chỉ nhập trong khoảng{" "}
+                <strong className="font-bold text-foreground">
+                  {describeDepositRange()}
+                </strong>
+                .
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[10px] leading-relaxed text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px] text-amber-600 dark:text-amber-500" />
+              Ngoài khoảng trên hệ thống không tạo được mã QR. Chuyển khoản sai
+              số tiền hoặc sai nội dung chuyển khoản sẽ{" "}
+              <strong className="font-bold">
+                không được đối soát và không được hoàn tiền
+              </strong>
+              .
             </div>
 
             <Button
               onClick={handleCreateDeposit}
-              disabled={creatingIntent || !amount || amount < 10000}
+              disabled={
+                creatingIntent || !amount || !isDepositAmountInRange(amount)
+              }
               className="w-full font-bold shadow-md h-10 mt-2"
             >
               {creatingIntent && (

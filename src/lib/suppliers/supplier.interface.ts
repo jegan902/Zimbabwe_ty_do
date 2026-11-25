@@ -51,6 +51,8 @@ export interface PurchaseRequest {
   coupon?: string;
   /** Echoed back to the supplier when it supports order lookups. */
   reference?: string;
+  /** Internal order id, so a locally fulfilled source can link what it spent. */
+  orderId?: string;
 }
 
 export type PurchaseOutcome =
@@ -100,6 +102,12 @@ export interface AdapterContext {
 export interface SupplierAdapter {
   readonly key: string;
 
+  /**
+   * False for adapters that never talk to a remote API (the internal stock
+   * adapter), so a supplier row without a usable API key is still resolvable.
+   */
+  readonly requiresCredentials?: boolean;
+
   /** Verifies credentials and, when supported, reports the supplier balance. */
   getProfile(context: AdapterContext): Promise<SupplierProfile>;
 
@@ -107,13 +115,22 @@ export interface SupplierAdapter {
   getProducts(context: AdapterContext): Promise<ProductListResult>;
 
   /** Single product lookup used for pre-purchase revalidation. */
-  getProduct(context: AdapterContext, supplierProductId: string): Promise<NormalizedProduct>;
+  getProduct(
+    context: AdapterContext,
+    supplierProductId: string,
+  ): Promise<NormalizedProduct>;
 
   /** Executes a purchase. Must never throw for a supplier-level failure. */
-  buyProduct(context: AdapterContext, request: PurchaseRequest): Promise<PurchaseOutcome>;
+  buyProduct(
+    context: AdapterContext,
+    request: PurchaseRequest,
+  ): Promise<PurchaseOutcome>;
 
   /** Looks up an order when the supplier supports it. */
-  getOrder?(context: AdapterContext, supplierOrderId: string): Promise<SupplierOrderStatus>;
+  getOrder?(
+    context: AdapterContext,
+    supplierOrderId: string,
+  ): Promise<SupplierOrderStatus>;
 
   /** Reports whether the supplier exposes a balance endpoint. */
   readonly supportsBalance: boolean;

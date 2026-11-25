@@ -17,6 +17,10 @@ import {
   Power,
   Eye,
   EyeOff,
+  Wallet,
+  Clock,
+  Package,
+  Activity,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +33,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 /** "1440" → "1 ngày", "90" → "1 giờ 30 phút". */
@@ -43,6 +48,51 @@ function formatRepeatWindow(minutes: number): string {
   if (mins) parts.push(`${mins} phút`);
   return parts.join(" ") || "0 phút";
 }
+
+type BalanceRunStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+
+/**
+ * One "Kiểm tra số dư" run. The button only enqueues it; the worker refreshes
+ * every supplier and then runs the alert scan, so the UI polls this shape.
+ */
+type BalanceRun = {
+  id: string;
+  status: BalanceRunStatus;
+  message: string;
+  refresh: {
+    total: number;
+    refreshed: number;
+    skipped: number;
+    failed: number;
+  };
+  alert: {
+    checked: number;
+    eligible: number;
+    alerted: number;
+    suppressed: number;
+    skipped: number;
+    failed: number;
+    recovered: number;
+  };
+  details: Array<{
+    supplierId: string;
+    supplierName: string;
+    status: string;
+    balance?: string;
+    error?: string;
+    durationMs: number;
+  }>;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+const REFRESH_STATUS_LABEL: Record<string, string> = {
+  REFRESHED: "Đã làm mới",
+  SKIPPED_STALE: "Bỏ qua (vừa kiểm tra)",
+  SKIPPED_BREAKER: "Bỏ qua (đang lỗi kết nối)",
+  SKIPPED_UNSUPPORTED: "Không hỗ trợ đọc số dư",
+  FAILED: "Lỗi",
+};
 
 export default function AdminSuppliersPage() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -62,6 +112,10 @@ export default function AdminSuppliersPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [repeatMinutesInput, setRepeatMinutesInput] = useState("1440");
   const [recipientsInput, setRecipientsInput] = useState("");
+
+  // Async "Kiểm tra số dư" run (queue + worker)
+  const [balanceRun, setBalanceRun] = useState<BalanceRun | null>(null);
+  const [workerOnline, setWorkerOnline] = useState<boolean | null>(null);
 
   // Create Supplier modal
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -149,6 +203,54 @@ export default function AdminSuppliersPage() {
     fetchNotifyStatus();
   }, [fetchNotifyStatus]);
 
+  const fetchBalanceRun = useCallback(async (runId?: string) => {
+    const query = runId ? `?runId=${encodeURIComponent(runId)}` : "";
+    const res = await fetch(`/api/admin/notifications/check-balance${query}`, {
+      cache: "no-store",
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        json.message || "Không đọc được trạng thái kiểm tra số dư",
+      );
+    }
+    const run = (json.data?.run ?? null) as BalanceRun | null;
+    setBalanceRun(run);
+    setWorkerOnline(Boolean(json.data?.workerOnline));
+    return run;
+  }, []);
+
+  useEffect(() => {
+    fetchBalanceRun().catch(() => undefined);
+  }, [fetchBalanceRun]);
+
+  /**
+   * The queue consumer may live in another process, so SSE cannot be the only
+   * channel: poll the run until the worker finishes (or the 2-minute budget runs
+   * out, which almost always means no worker is running).
+   */
+  const waitForBalanceRun = useCallback(
+    async (runId: string): Promise<BalanceRun> => {
+      const deadline = Date.now() + 120_000;
+      let latest: BalanceRun | null = null;
+
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        latest = await fetchBalanceRun(runId);
+        if (!latest) break;
+        if (latest.status !== "QUEUED" && latest.status !== "RUNNING") {
+          return latest;
+        }
+      }
+
+      await fetchBalanceRun(runId).catch(() => undefined);
+      throw new Error(
+        "Chưa có kết quả sau 2 phút. Kiểm tra tiến trình `npm run worker:sync` và Redis.",
+      );
+    },
+    [fetchBalanceRun],
+  );
+
   // Realtime SSE listener for supplier balance and sync events without full reload flicker
   useEffect(() => {
     const source = new EventSource("/api/realtime");
@@ -162,10 +264,14 @@ export default function AdminSuppliersPage() {
         ) {
           fetchSuppliers({ silent: true });
         }
+        if (data.type === "balance.check.finished") {
+          fetchBalanceRun().catch(() => undefined);
+          fetchSuppliers({ silent: true });
+        }
       } catch {}
     };
     return () => source.close();
-  }, [fetchSuppliers]);
+  }, [fetchSuppliers, fetchBalanceRun]);
 
   const handleCheckBalanceAlerts = async () => {
     setActionLoading("check-balance-alerts");
@@ -174,9 +280,35 @@ export default function AdminSuppliersPage() {
         method: "POST",
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || "Kiểm tra số dư thất bại");
-      toast.success(json.message || "Đã kiểm tra số dư nhà cung cấp");
-      await fetchNotifyStatus();
+      if (!res.ok) {
+        throw new Error(json.message || "Không xếp hàng được yêu cầu kiểm tra");
+      }
+
+      let run = json.data as BalanceRun;
+      setBalanceRun(run);
+      setWorkerOnline(
+        Boolean((json.data as { workerOnline?: boolean })?.workerOnline),
+      );
+
+      if (run.status === "QUEUED" || run.status === "RUNNING") {
+        toast.info(json.message || "Đã xếp hàng kiểm tra số dư…", {
+          id: "balance-run",
+        });
+        run = await waitForBalanceRun(run.id);
+      }
+
+      if (run.status === "COMPLETED") {
+        toast.success(run.message, { id: "balance-run", duration: 6000 });
+      } else {
+        toast.error(run.message || "Kiểm tra số dư thất bại", {
+          id: "balance-run",
+        });
+      }
+
+      await Promise.all([
+        fetchNotifyStatus(),
+        fetchSuppliers({ silent: true }),
+      ]);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Kiểm tra số dư thất bại",
@@ -227,7 +359,7 @@ export default function AdminSuppliersPage() {
             "Kiểm tra kết nối thất bại",
         );
       }
-      toast.success("Kết nối thành công tới nhà cung cấp!");
+      toast.success("Đã làm mới số dư và trạng thái kết nối từ nhà cung cấp");
       fetchSuppliers({ silent: true });
     } catch (err: any) {
       toast.error(err.message);
@@ -546,309 +678,526 @@ export default function AdminSuppliersPage() {
           </div>
         )}
 
+      {balanceRun &&
+        (balanceRun.status === "QUEUED" || balanceRun.status === "RUNNING") && (
+          <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
+            <div className="flex items-start gap-3">
+              <Loader2 className="h-5 w-5 shrink-0 mt-0.5 animate-spin text-primary" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold">
+                  {balanceRun.status === "QUEUED"
+                    ? "Đã xếp hàng kiểm tra số dư"
+                    : "Đang làm mới số dư trực tiếp từ nhà cung cấp"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Worker quét API từng NCC, ghi lại số dư rồi mới chạy cảnh báo
+                  — bạn không cần giữ trang mở.
+                  {workerOnline === false &&
+                    " Chưa thấy worker:sync chạy, job sẽ nằm chờ."}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {balanceRun && balanceRun.status === "COMPLETED" && (
+        <div className="rounded-2xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold">Kết quả kiểm tra số dư gần nhất</p>
+            <span className="text-[11px] text-muted-foreground">
+              {balanceRun.finishedAt
+                ? new Date(balanceRun.finishedAt).toLocaleString("vi-VN")
+                : ""}
+            </span>
+          </div>
+
+          <p className="text-xs font-medium">{balanceRun.message}</p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            {[
+              {
+                label: "Làm mới từ NCC",
+                value: `${balanceRun.refresh.refreshed}/${balanceRun.refresh.total}`,
+                tone: "text-emerald-600",
+              },
+              {
+                label: "Lỗi kết nối NCC",
+                value: String(balanceRun.refresh.failed),
+                tone: "text-destructive",
+              },
+              {
+                label: "Email đã gửi",
+                value: String(balanceRun.alert.alerted),
+                tone: "text-amber-600",
+              },
+              {
+                label: "Chờ nhắc lại / bỏ qua",
+                value: `${balanceRun.alert.suppressed}/${balanceRun.alert.skipped}`,
+                tone: "text-muted-foreground",
+              },
+            ].map((metric) => (
+              <div
+                key={metric.label}
+                className="rounded-lg border bg-muted/40 p-2.5"
+              >
+                <span className="text-[10px] text-muted-foreground block">
+                  {metric.label}
+                </span>
+                <span className={`font-black text-sm ${metric.tone}`}>
+                  {metric.value}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {balanceRun.details.filter((d) => d.status !== "REFRESHED").length >
+            0 && (
+            <ul className="space-y-1 text-[11px] text-muted-foreground">
+              {balanceRun.details
+                .filter((d) => d.status !== "REFRESHED")
+                .slice(0, 5)
+                .map((detail) => (
+                  <li
+                    key={detail.supplierId}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="font-semibold text-foreground">
+                      {detail.supplierName}
+                    </span>
+                    <span>
+                      · {REFRESH_STATUS_LABEL[detail.status] ?? detail.status}
+                    </span>
+                    {detail.error && (
+                      <span className="text-destructive truncate">
+                        · {detail.error}
+                      </span>
+                    )}
+                  </li>
+                ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="space-y-6">
         {suppliers.map((s) => {
-          const intermediaryUser = s.accountProfile?.username || "Unknows";
-          const liveBal =
-            s.accountProfile?.balance ?? s.balance?.balance ?? "0";
+          const intermediaryUser =
+            s.accountProfile?.username || "Chưa xác định";
+          const liveBal = Number(
+            s.accountProfile?.balance ?? s.balance?.balance ?? 0,
+          );
           const isConnected = s.connectionStatus === "CONNECTED";
+          const isConnectionError = s.connectionStatus === "ERROR";
+          const alertThreshold = Number(s.balance?.alertThreshold || 0);
+          const dbBalance = Number(s.balance?.balance || 0);
+          const isBelowThreshold =
+            alertThreshold > 0 && dbBalance <= alertThreshold;
+          // The alert pipeline compares the cached DB balance, but the number the
+          // admin reads as money is the live one — colour it on its own terms.
+          const isLiveBelowThreshold =
+            alertThreshold > 0 && liveBal <= alertThreshold;
+          const usagePercent =
+            alertThreshold > 0
+              ? Math.min(100, Math.max(0, (dbBalance / alertThreshold) * 100))
+              : 0;
+          const timeoutSeconds =
+            Number(s.timeoutMs) > 0
+              ? Math.round(Number(s.timeoutMs) / 1000)
+              : 0;
+          const isTesting = actionLoading === `test-${s.id}`;
+          const isSyncing = actionLoading === `sync-${s.id}`;
+          const isToggling = actionLoading === `toggle-${s.id}`;
+          const isDeleting = actionLoading === `delete-${s.id}`;
 
           return (
             <div
               key={s.id}
-              className="rounded-2xl border bg-card p-6 shadow-sm space-y-6"
+              className="overflow-hidden rounded-2xl border bg-card shadow-sm transition-shadow hover:shadow-md"
             >
               {/* Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-bold shadow-inner">
-                    <Truck className="h-6 w-6" />
+              <div className="flex flex-col gap-4 border-b bg-muted/30 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div
+                    className={cn(
+                      "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-xs",
+                      s.status === "ACTIVE"
+                        ? "border-primary/20 bg-primary/10 text-primary"
+                        : "border-border bg-muted text-muted-foreground",
+                    )}
+                  >
+                    <Truck className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-black text-lg">{s.name}</h3>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3
+                        className="max-w-[18rem] truncate text-base font-bold leading-tight"
+                        title={s.name}
+                      >
+                        {s.name}
+                      </h3>
                       <Badge
                         variant="outline"
-                        className="text-[10px] font-mono border-primary/30 text-primary"
+                        className="h-5 border-primary/25 bg-primary/5 font-mono text-[10px] font-semibold text-primary"
                       >
-                        Adapter: {s.adapterKey}
+                        {s.adapterKey}
                       </Badge>
                       {s.status === "ACTIVE" ? (
-                        <Badge className="bg-emerald-600 text-white font-bold text-[10px]">
-                          🟢 Đang bán
+                        <Badge
+                          variant="outline"
+                          className="h-5 gap-1 border-emerald-500/30 bg-emerald-500/10 text-[10px] font-bold text-emerald-700 dark:text-emerald-400"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          Đang bán
                         </Badge>
                       ) : (
                         <Badge
-                          variant="destructive"
-                          className="font-bold text-[10px]"
+                          variant="outline"
+                          className="h-5 gap-1 border-destructive/30 bg-destructive/10 text-[10px] font-bold text-destructive"
                         >
-                          🔴 ĐÃ NGỪNG BÁN (ẨN KHỎI WEB)
+                          <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
+                          Ngừng bán · ẩn khỏi web
                         </Badge>
                       )}
                       <Badge
-                        variant={
+                        variant="outline"
+                        className={cn(
+                          "h-5 gap-1 text-[10px] font-bold",
                           isConnected
-                            ? "default"
-                            : s.connectionStatus === "ERROR"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className="text-[11px] font-semibold"
+                            ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400"
+                            : isConnectionError
+                              ? "border-destructive/30 bg-destructive/10 text-destructive"
+                              : "border-border bg-muted text-muted-foreground",
+                        )}
                       >
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            isConnected
+                              ? "bg-sky-500"
+                              : isConnectionError
+                                ? "bg-destructive"
+                                : "bg-muted-foreground/50",
+                          )}
+                        />
                         {isConnected
-                          ? "🟢 Đã kết nối API"
-                          : s.connectionStatus === "ERROR"
-                            ? "🔴 Lỗi kết nối"
+                          ? "Đã kết nối API"
+                          : isConnectionError
+                            ? "Lỗi kết nối"
                             : "Chưa kiểm tra"}
                       </Badge>
+                      {isBelowThreshold && (
+                        <Badge
+                          variant="outline"
+                          className="h-5 gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] font-bold text-amber-700 dark:text-amber-500"
+                          title={`Số dư ${dbBalance.toLocaleString("vi-VN")}đ / ngưỡng ${alertThreshold.toLocaleString("vi-VN")}đ`}
+                        >
+                          <AlertTriangle className="h-3 w-3" />
+                          Dưới ngưỡng
+                        </Badge>
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                    <p
+                      className="mt-1 max-w-[28rem] truncate font-mono text-[11px] text-muted-foreground"
+                      title={s.baseUrl}
+                    >
                       {s.baseUrl}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleTestConnection(s.id)}
-                    disabled={actionLoading === `test-${s.id}`}
-                    className="h-8 text-xs font-semibold gap-1.5"
+                    disabled={isTesting}
+                    className="h-8 gap-1.5 text-xs font-semibold"
+                    title="Gọi API nhà cung cấp để lấy số dư và trạng thái kết nối mới nhất"
                   >
-                    {actionLoading === `test-${s.id}` ? (
+                    {isTesting ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
-                    Đồng bộ số dư thực tế từ NCC
+                    Làm mới số dư
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => handleSyncNow(s.id)}
+                    disabled={isSyncing}
+                    className="h-8 gap-1.5 text-xs font-bold shadow-sm"
+                  >
+                    {isSyncing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    Đồng bộ sản phẩm
                   </Button>
                 </div>
               </div>
 
-              {/* Intermediary Account Highlight Box */}
-              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-primary flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-primary" />
-                    THÔNG TIN TÀI KHOẢN TRUNG GIAN KẾT NỐI (INTERMEDIARY
-                    ACCOUNT)
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Dùng API Key để tự động mua tài khoản số bằng tài khoản của
-                    bạn tại NCC
-                  </span>
+              <div className="space-y-4 px-5 py-5">
+                {/* Intermediary account */}
+                <div
+                  className={cn(
+                    "rounded-xl border p-4",
+                    isBelowThreshold
+                      ? "border-amber-500/30 bg-amber-500/[0.04]"
+                      : "border-primary/15 bg-primary/[0.03]",
+                  )}
+                >
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-primary">
+                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      Tài khoản trung gian kết nối
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Số dư đọc trực tiếp bằng API Key của bạn
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="rounded-lg border bg-card px-3.5 py-3 shadow-xs">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Tên tài khoản tại NCC
+                      </span>
+                      <span
+                        className="mt-1 block truncate font-mono text-base font-bold text-primary"
+                        title={intermediaryUser}
+                      >
+                        {intermediaryUser}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                        Xác thực bằng API Key
+                      </span>
+                    </div>
+
+                    <div className="rounded-lg border bg-card px-3.5 py-3 shadow-xs">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Số dư thực tế · Live API
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-1 block text-lg font-black tabular-nums leading-tight",
+                          isLiveBelowThreshold
+                            ? "text-amber-600 dark:text-amber-500"
+                            : "text-foreground",
+                        )}
+                      >
+                        {liveBal.toLocaleString("vi-VN")}
+                        <span className="ml-0.5 text-xs font-bold text-muted-foreground">
+                          đ
+                        </span>
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 flex items-center gap-1 text-[10px] font-semibold",
+                          liveBal > 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-amber-600 dark:text-amber-500",
+                        )}
+                      >
+                        {liveBal > 0 ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <AlertTriangle className="h-3 w-3" />
+                        )}
+                        {liveBal > 0
+                          ? "Đã xác nhận từ profile.php"
+                          : "Vốn NCC đang bằng 0"}
+                      </span>
+                    </div>
+
+                    <div className="rounded-lg border bg-card px-3.5 py-3 shadow-xs">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Ngưỡng cảnh báo
+                      </span>
+                      <span className="mt-1 block text-lg font-black tabular-nums leading-tight text-amber-600 dark:text-amber-500">
+                        {alertThreshold.toLocaleString("vi-VN")}
+                        <span className="ml-0.5 text-xs font-bold text-muted-foreground">
+                          đ
+                        </span>
+                      </span>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            isBelowThreshold
+                              ? "bg-amber-500"
+                              : "bg-emerald-500",
+                          )}
+                          style={{ width: `${usagePercent}%` }}
+                        />
+                      </div>
+                      <span className="mt-1 block text-[10px] text-muted-foreground">
+                        {alertThreshold > 0
+                          ? `Số dư DB đạt ${usagePercent.toFixed(0)}% ngưỡng`
+                          : "Chưa đặt ngưỡng cảnh báo"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-lg bg-card p-3 border shadow-xs">
-                    <span className="text-muted-foreground block text-[11px] font-medium">
-                      Tên tài khoản tại NCC
+                {/* Metrics */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-xl border bg-muted/30 px-3.5 py-3">
+                    <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Wallet className="h-3 w-3" /> Số dư vốn trong DB
                     </span>
-                    <span className="font-mono font-black text-base text-primary mt-0.5 block">
-                      {intermediaryUser}
+                    <span className="mt-1 flex items-baseline gap-1.5">
+                      <span className="text-base font-black tabular-nums text-foreground">
+                        {dbBalance.toLocaleString("vi-VN")}đ
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="h-4 px-1 text-[9px] font-semibold"
+                      >
+                        {s.balance?.balanceType || "ESTIMATED"}
+                      </Badge>
                     </span>
-                    <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                      Tài khoản liên kết API
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                      {isBelowThreshold ? (
+                        <span className="font-semibold text-amber-600 dark:text-amber-500">
+                          Thấp hơn ngưỡng cảnh báo
+                        </span>
+                      ) : (
+                        "Trên ngưỡng cảnh báo"
+                      )}
                     </span>
                   </div>
 
-                  <div className="rounded-lg bg-card p-3 border shadow-xs">
-                    <span className="text-muted-foreground block text-[11px] font-medium">
-                      Số dư thực tế tại NCC (Live API)
+                  <div className="rounded-xl border bg-muted/30 px-3.5 py-3">
+                    <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Package className="h-3 w-3" /> Sản phẩm nguồn
                     </span>
-                    <span className="font-black text-base text-foreground mt-0.5 block">
-                      {Number(liveBal).toLocaleString("vi-VN")}đ
+                    <span className="mt-1 block text-base font-black tabular-nums text-foreground">
+                      {s.productCount}
+                      <span className="ml-1 text-[11px] font-semibold text-muted-foreground">
+                        sản phẩm
+                      </span>
                     </span>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5 block">
-                      {Number(liveBal) <= 0
-                        ? "⚠️ Số dư vốn NCC đang bằng 0"
-                        : "Xác nhận từ profile.php"}
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                      Lợi nhuận:{" "}
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        +{s.profitValue}%
+                      </span>
                     </span>
                   </div>
 
-                  <div className="rounded-lg bg-card p-3 border shadow-xs">
-                    <span className="text-muted-foreground block text-[11px] font-medium">
-                      Trạng thái API & Ping
+                  <div className="rounded-xl border bg-muted/30 px-3.5 py-3">
+                    <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Activity className="h-3 w-3" /> Đồng bộ catalog
                     </span>
-                    <span className="font-bold text-xs mt-1 block">
+                    <span className="mt-1 block text-[13px] font-bold text-foreground">
+                      {s.lastSyncAt
+                        ? new Date(s.lastSyncAt).toLocaleString("vi-VN")
+                        : "Chưa đồng bộ"}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 block truncate text-[10px]",
+                        s.lastSyncError
+                          ? "text-destructive"
+                          : "text-emerald-600 dark:text-emerald-400",
+                      )}
+                      title={s.lastSyncError || undefined}
+                    >
+                      {s.lastSyncError || "Hoạt động bình thường"}
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border bg-muted/30 px-3.5 py-3">
+                    <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Clock className="h-3 w-3" /> Ping API gần nhất
+                    </span>
+                    <span className="mt-1 block text-[13px] font-bold text-foreground">
                       {s.lastCheckedAt
                         ? new Date(s.lastCheckedAt).toLocaleString("vi-VN")
                         : "Chưa kiểm tra"}
                     </span>
-                    <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                      Timeout cấu hình: {s.timeoutMs / 1000}s
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                      Timeout:{" "}
+                      {timeoutSeconds > 0 ? `${timeoutSeconds}s` : "mặc định"}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* System Working Capital Metrics */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
-                <div className="rounded-xl bg-muted/40 p-3.5 border">
-                  <span className="text-muted-foreground block text-[11px]">
-                    Số dư vốn ghi nhận trong DB
-                  </span>
-                  <span className="font-black text-base text-foreground mt-0.5 block">
-                    {Number(s.balance?.balance || 0).toLocaleString("vi-VN")}đ
-                  </span>
-                  <span className="text-[10px] text-muted-foreground mt-1 block">
-                    Loại:{" "}
-                    <Badge variant="outline" className="text-[9px] py-0 px-1">
-                      {s.balance?.balanceType || "ESTIMATED"}
-                    </Badge>
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-muted/40 p-3.5 border">
-                  <span className="text-muted-foreground block text-[11px]">
-                    Ngưỡng cảnh báo vốn thấp
-                  </span>
-                  <span className="font-black text-base text-amber-600 mt-0.5 block">
-                    {Number(s.balance?.alertThreshold || 0).toLocaleString(
-                      "vi-VN",
-                    )}
-                    đ
-                  </span>
-                  <span className="text-[10px] text-muted-foreground mt-1 block">
-                    Tự gửi email cảnh báo khi dưới ngưỡng
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-muted/40 p-3.5 border">
-                  <span className="text-muted-foreground block text-[11px]">
-                    Sản phẩm nguồn đang liên kết
-                  </span>
-                  <span className="font-black text-base text-foreground mt-0.5 block">
-                    {s.productCount} sản phẩm
-                  </span>
-                  <span className="text-[10px] text-muted-foreground mt-1 block">
-                    Lợi nhuận: +{s.profitValue}%
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-muted/40 p-3.5 border">
-                  <span className="text-muted-foreground block text-[11px]">
-                    Đồng bộ catalog gần nhất
-                  </span>
-                  <span className="font-bold text-xs mt-0.5 block">
-                    {s.lastSyncAt
-                      ? new Date(s.lastSyncAt).toLocaleString("vi-VN")
-                      : "Chưa đồng bộ"}
-                  </span>
-                  {s.lastSyncError ? (
-                    <span className="text-[10px] text-destructive mt-1 block truncate">
-                      {s.lastSyncError}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-emerald-600 mt-1 block">
-                      Hoạt động bình thường
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditingSupplier(s);
-                    setNewBalance(s.balance?.balance || "0");
-                    setNewThreshold(s.balance?.alertThreshold || "100000");
-                  }}
-                  className="h-8 text-xs font-semibold gap-1.5"
-                >
-                  <DollarSign className="h-3.5 w-3.5" /> Điều chỉnh số dư &
-                  Ngưỡng
-                </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setConfigSupplier(s);
-                    setEditBaseUrl(s.baseUrl || "");
-                    setEditProfitValue(s.profitValue || "10");
-                    setEditAdapterKey(s.adapterKey || "quangvinh");
-                    setEditApiKey("");
-                  }}
-                  className="h-8 text-xs font-semibold gap-1.5"
-                >
-                  <Settings className="h-3.5 w-3.5" /> Cài đặt API Key & NCC
-                </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleToggleStatus(s)}
-                  disabled={actionLoading === `toggle-${s.id}`}
-                  className={`h-8 text-xs font-semibold gap-1.5 ${
-                    s.status === "ACTIVE"
-                      ? "text-destructive border-destructive/30 hover:bg-destructive/10 font-bold"
-                      : "text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 font-bold"
-                  }`}
-                  title={
-                    s.status === "ACTIVE"
-                      ? "Ngừng bán và ẩn toàn bộ sản phẩm của nhà cung cấp này khỏi trang web"
-                      : "Mở bán lại và hiển thị sản phẩm trên trang web"
-                  }
-                >
-                  {actionLoading === `toggle-${s.id}` ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : s.status === "ACTIVE" ? (
-                    <>
-                      <EyeOff className="h-3.5 w-3.5" />
-                      Ngừng bán (Ẩn khỏi web)
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3.5 w-3.5" />
-                      Mở bán lại (Hiện lên web)
-                    </>
-                  )}
-                </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleTestConnection(s.id)}
-                  disabled={actionLoading === `test-${s.id}`}
-                  className="h-8 text-xs font-semibold gap-1.5"
-                >
-                  {actionLoading === `test-${s.id}` ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  Kiểm tra kết nối API
-                </Button>
-
-                <Button
-                  size="sm"
-                  onClick={() => handleSyncNow(s.id)}
-                  disabled={actionLoading === `sync-${s.id}`}
-                  className="h-8 text-xs font-bold gap-1.5 shadow-sm"
-                >
-                  {actionLoading === `sync-${s.id}` ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5" />
-                  )}
-                  Đồng bộ sản phẩm ngay
-                </Button>
-
+              {/* Footer actions */}
+              <div className="flex flex-col gap-2 border-t bg-muted/20 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => handleDeleteSupplier(s.id, s.name)}
-                  disabled={actionLoading === `delete-${s.id}`}
-                  className="h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 px-2"
+                  disabled={isDeleting}
+                  className="h-8 justify-start gap-1.5 px-2 text-xs font-semibold text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:justify-center"
                   title="Xóa hoặc vô hiệu hóa nhà cung cấp"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  {isDeleting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  Xóa nhà cung cấp
                 </Button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingSupplier(s);
+                      setNewBalance(s.balance?.balance || "0");
+                      setNewThreshold(s.balance?.alertThreshold || "100000");
+                    }}
+                    className="h-8 gap-1.5 text-xs font-semibold"
+                  >
+                    <DollarSign className="h-3.5 w-3.5" /> Số dư &amp; Ngưỡng
+                  </Button>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setConfigSupplier(s);
+                      setEditBaseUrl(s.baseUrl || "");
+                      setEditProfitValue(s.profitValue || "10");
+                      setEditAdapterKey(s.adapterKey || "quangvinh");
+                      setEditApiKey("");
+                    }}
+                    className="h-8 gap-1.5 text-xs font-semibold"
+                  >
+                    <Settings className="h-3.5 w-3.5" /> API Key &amp; NCC
+                  </Button>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleToggleStatus(s)}
+                    disabled={isToggling}
+                    className={cn(
+                      "h-8 gap-1.5 text-xs font-bold",
+                      s.status === "ACTIVE"
+                        ? "border-destructive/30 text-destructive hover:bg-destructive/10"
+                        : "border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400",
+                    )}
+                    title={
+                      s.status === "ACTIVE"
+                        ? "Ngừng bán và ẩn toàn bộ sản phẩm của nhà cung cấp này khỏi trang web"
+                        : "Mở bán lại và hiển thị sản phẩm trên trang web"
+                    }
+                  >
+                    {isToggling ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : s.status === "ACTIVE" ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                    {s.status === "ACTIVE" ? "Ngừng bán" : "Mở bán lại"}
+                  </Button>
+                </div>
               </div>
             </div>
           );

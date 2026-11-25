@@ -40,9 +40,12 @@ export const ORDER_STATUS = {
   SUPPLIER_PENDING: "SUPPLIER_PENDING",
   RECONCILIATION: "RECONCILIATION",
   SUCCESS: "SUCCESS",
+  PARTIALLY_FULFILLED: "PARTIALLY_FULFILLED",
   FAILED: "FAILED",
   REFUND_PENDING: "REFUND_PENDING",
   REFUNDED: "REFUNDED",
+  // Kept as a document instead of being hard-deleted.
+  VOIDED: "VOIDED",
 } as const;
 
 // Supplier Status
@@ -57,6 +60,7 @@ export const PAYMENT_STATUS = {
   PENDING: "PENDING",
   VERIFIED: "VERIFIED",
   FAILED: "FAILED",
+  EXPIRED: "EXPIRED",
   CANCELLED: "CANCELLED",
 } as const;
 

@@ -39,12 +39,12 @@ model User {
 
   /// Legacy plaintext partner key. Only read to migrate an existing key to
   /// `apiKeyHash` + `apiKeyEnc`; scripts/migrate-api-keys.ts clears it.
-  apiKey           String?    @unique
+  apiKey      String? @unique
   /// SHA-256 of the partner key. The only column used for authentication lookup.
-  apiKeyHash       String?    @unique
+  apiKeyHash  String? @unique
   /// AES-256-GCM ciphertext of the partner key, so its owner can still reveal it.
-  apiKeyEnc        String?
-  ipWhitelist      String?
+  apiKeyEnc   String?
+  ipWhitelist String?
 
   /// AES-256-GCM ciphertext of the base32 TOTP secret (RFC 6238).
   twoFactorSecretEnc     String?
@@ -272,6 +272,48 @@ model SupplierBalance {
 
   @@index([supplierId])
   @@index([balanceType])
+}
+
+enum BalanceCheckStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// One "check balances now" request. The admin route only enqueues this row; a
+/// queue worker refreshes every supplier balance and then runs the low-balance
+/// alert scan, so the request never waits on supplier HTTP calls.
+model BalanceCheckRun {
+  id             String             @id @default(cuid())
+  status         BalanceCheckStatus @default(QUEUED)
+  // MANUAL today; SCHEDULED is reserved for a future cron-triggered run.
+  trigger        String             @default("MANUAL")
+  requestedBy    String?
+  jobId          String?
+  // Outcome of the refresh fan-out (live API -> SupplierBalance).
+  refreshTotal   Int                @default(0)
+  refreshed      Int                @default(0)
+  refreshSkipped Int                @default(0)
+  refreshFailed  Int                @default(0)
+  // Outcome of the alert scan that runs right after the refresh.
+  checked        Int                @default(0)
+  eligible       Int                @default(0)
+  alerted        Int                @default(0)
+  suppressed     Int                @default(0)
+  skipped        Int                @default(0)
+  failed         Int                @default(0)
+  recovered      Int                @default(0)
+  // Per-supplier refresh result. Never contains credentials or the raw profile.
+  details        Json?
+  errorMessage   String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
 }
 
 model SupplierTopUp {
@@ -523,6 +565,8 @@ model Product {
   mappings       ProductSupplierMapping[]
   orders         Order[]
   priceHistories ProductPriceHistory[]
+  stockItems     ProductStockItem[]
+  stockBatches   StockImportBatch[]
 
   @@index([slug])
   @@index([status])
@@ -574,6 +618,75 @@ model ProductPriceHistory {
 }
 
 // ============================================================================
+// INTERNAL STOCK (accounts owned by the operator, delivered by the
+// "internal" supplier adapter)
+// ============================================================================
+
+enum StockItemStatus {
+  AVAILABLE
+  SOLD
+  VOID
+}
+
+enum StockImportStatus {
+  IMPORTING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+/// One uploaded file. Kept as its own row so a partial import can be explained
+/// line by line long after the request is gone.
+model StockImportBatch {
+  id         String            @id @default(cuid())
+  productId  String
+  fileName   String?
+  importedBy String?
+  totalLines Int               @default(0)
+  imported   Int               @default(0)
+  duplicates Int               @default(0)
+  invalid    Int               @default(0)
+  status     StockImportStatus @default(IMPORTING)
+  // JSON: line numbers + reasons for the rejected rows (capped, never raw data).
+  note       String?           @db.Text
+  createdAt  DateTime          @default(now())
+  finishedAt DateTime?
+
+  product Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  items   ProductStockItem[]
+
+  @@index([productId, createdAt])
+  @@index([status])
+}
+
+/// One sellable account. The plaintext line only exists encrypted; `dataHash`
+/// is an HMAC used to reject the same account being uploaded twice.
+model ProductStockItem {
+  id            String          @id @default(cuid())
+  productId     String
+  batchId       String
+  dataHash      String
+  encryptedData String          @db.Text
+  status        StockItemStatus @default(AVAILABLE)
+  // Set when the item is handed to an order, so a failed settlement can be
+  // resolved without guessing which accounts were spent.
+  orderId       String?
+  orderCode     String?
+  soldAt        DateTime?
+  createdAt     DateTime        @default(now())
+
+  product Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batch   StockImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  order   Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([productId, dataHash])
+  @@index([productId, status, createdAt])
+  @@index([orderId])
+  @@index([batchId])
+  @@index([createdAt])
+}
+
+// ============================================================================
 // ORDERS
 // ============================================================================
 
@@ -588,6 +701,9 @@ enum OrderStatus {
   FAILED
   REFUND_PENDING
   REFUNDED
+  // Kept instead of hard-deleted: the order, its credentials and its money trail
+  // stay as a document, but the order no longer participates in operations.
+  VOIDED
 }
 
 model Order {
@@ -626,6 +742,7 @@ model Order {
   credentials     OrderCredential[]
   statusHistories OrderStatusHistory[]
   reservation     WalletReservation?
+  stockItems      ProductStockItem[]
 
   @@index([userId])
   @@index([productId])

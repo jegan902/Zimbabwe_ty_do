@@ -5,6 +5,7 @@ import { SupplierUnavailableError } from "@/lib/utils/errors";
 import type { AdapterContext, SupplierAdapter } from "./supplier.interface";
 import { quangVinhAdapter } from "./adapters/quangvinh.adapter";
 import { tapHoaMmoAdapter } from "./adapters/taphoammo.adapter";
+import { internalStockAdapter } from "./adapters/internal.adapter";
 
 /**
  * Adapter registry.
@@ -17,6 +18,9 @@ import { tapHoaMmoAdapter } from "./adapters/taphoammo.adapter";
 const ADAPTERS: Record<string, SupplierAdapter> = {
   [quangVinhAdapter.key]: quangVinhAdapter,
   [tapHoaMmoAdapter.key]: tapHoaMmoAdapter,
+  // Local warehouse. Deliberately absent from AVAILABLE_ADAPTERS below so an
+  // admin cannot create a second copy of it from the supplier form.
+  [internalStockAdapter.key]: internalStockAdapter,
 };
 
 export interface AdapterInfo {
@@ -55,7 +59,7 @@ export function getAdapter(adapterKey: string): SupplierAdapter {
   const adapter = ADAPTERS[adapterKey];
   if (!adapter) {
     throw new SupplierUnavailableError(
-      `Chưa có adapter cho nhà cung cấp "${adapterKey}". Các adapter khả dụng: ${listAdapterKeys().join(", ")}`
+      `Chưa có adapter cho nhà cung cấp "${adapterKey}". Các adapter khả dụng: ${listAdapterKeys().join(", ")}`,
     );
   }
   return adapter;
@@ -71,12 +75,31 @@ export function hasAdapter(adapterKey: string): boolean {
  * The API key is decrypted here and lives only in memory for the duration of the
  * call. It is never serialised into a response, never written to a log, and
  * never included in `SupplierApiLog`.
+ *
+ * Adapters that never call a remote API (the internal stock adapter) declare
+ * `requiresCredentials = false` and may resolve without a usable key.
  */
-export function buildContext(supplier: Pick<Supplier, "id" | "baseUrl" | "apiKey" | "timeoutMs">): AdapterContext {
+export function buildContext(
+  supplier: Pick<
+    Supplier,
+    "id" | "adapterKey" | "baseUrl" | "apiKey" | "timeoutMs"
+  >,
+): AdapterContext {
+  const adapter = getAdapter(supplier.adapterKey);
+
+  if (adapter.requiresCredentials === false) {
+    return {
+      supplierId: supplier.id,
+      baseUrl: supplier.baseUrl,
+      apiKey: "",
+      timeoutMs: supplier.timeoutMs,
+    };
+  }
+
   const apiKey = decryptSecret(supplier.apiKey);
   if (!apiKey) {
     throw new SupplierUnavailableError(
-      "Nhà cung cấp chưa được cấu hình API key hoặc khóa không giải mã được"
+      "Nhà cung cấp chưa được cấu hình API key hoặc khóa không giải mã được",
     );
   }
   return {
@@ -93,9 +116,14 @@ export interface ResolvedSupplier {
   context: AdapterContext;
 }
 
-export async function resolveSupplier(supplierId: string): Promise<ResolvedSupplier> {
-  const supplier = await prisma.supplier.findUnique({ where: { id: supplierId } });
-  if (!supplier) throw new SupplierUnavailableError("Không tìm thấy nhà cung cấp");
+export async function resolveSupplier(
+  supplierId: string,
+): Promise<ResolvedSupplier> {
+  const supplier = await prisma.supplier.findUnique({
+    where: { id: supplierId },
+  });
+  if (!supplier)
+    throw new SupplierUnavailableError("Không tìm thấy nhà cung cấp");
   return {
     supplier,
     adapter: getAdapter(supplier.adapterKey),

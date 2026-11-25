@@ -39,7 +39,11 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password, confirmPassword }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          confirmPassword,
+        }),
       });
 
       const data = await res.json();
@@ -55,6 +59,7 @@ export default function RegisterPage() {
 
       toast.success("Tạo tài khoản thành công! Tự động đăng nhập...");
       await refresh();
+      // Same landing target as /login so a new customer starts at the catalog.
       router.push("/");
     } catch (err: any) {
       toast.error(err.message);
@@ -75,7 +80,9 @@ export default function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">Email</label>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Email
+            </label>
             <div className="relative">
               <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -90,7 +97,9 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">Mật khẩu (tối thiểu 6 ký tự)</label>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Mật khẩu (tối thiểu 6 ký tự)
+            </label>
             <div className="relative">
               <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -105,7 +114,9 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">Xác nhận mật khẩu</label>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Xác nhận mật khẩu
+            </label>
             <div className="relative">
               <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -119,7 +130,11 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <Button type="submit" disabled={loading} className="w-full h-10 font-bold shadow-md">
+          <Button
+            type="submit"
+            disabled={loading}
+            className="w-full h-10 font-bold shadow-md"
+          >
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Đăng ký tài khoản
           </Button>
@@ -127,7 +142,10 @@ export default function RegisterPage() {
 
         <div className="text-center text-xs text-muted-foreground pt-2">
           Đã có tài khoản?{" "}
-          <Link href="/login" className="font-bold text-primary hover:underline">
+          <Link
+            href="/login"
+            className="font-bold text-primary hover:underline"
+          >
             Đăng nhập ngay
           </Link>
         </div>
@@ -135,4 +153,3 @@ export default function RegisterPage() {
     </div>
   );
 }
-

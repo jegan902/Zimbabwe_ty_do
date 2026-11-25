@@ -67,7 +67,7 @@ const steps = [
       "Xác nhận giá & số lượng",
       "Hệ thống tự động trừ ví và xử lý",
     ],
-    link: "/products",
+    link: "/",
     linkLabel: "Xem sản phẩm",
   },
   {
@@ -124,8 +124,8 @@ export default function HuongDanMuaHangPage() {
             <span className="text-primary">Chỉ 4 Bước Đơn Giản</span>
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Từ đăng ký đến nhận tài khoản chỉ mất vài phút. Hệ thống xử lý
-            hoàn toàn tự động, không cần chờ nhân viên.
+            Từ đăng ký đến nhận tài khoản chỉ mất vài phút. Hệ thống xử lý hoàn
+            toàn tự động, không cần chờ nhân viên.
           </p>
         </div>
       </section>
@@ -179,8 +179,7 @@ export default function HuongDanMuaHangPage() {
                       asChild
                     >
                       <Link href={step.link}>
-                        {step.linkLabel}{" "}
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        {step.linkLabel} <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </Button>
                   </div>
@@ -262,12 +261,12 @@ export default function HuongDanMuaHangPage() {
           <MessageCircle className="h-10 w-10 text-primary mx-auto" />
           <h2 className="text-xl font-black">Vẫn còn thắc mắc?</h2>
           <p className="text-sm text-muted-foreground">
-            Đội ngũ hỗ trợ của chúng tôi sẵn sàng giải đáp mọi câu hỏi. Liên
-            hệ qua fanpage, email hoặc nhóm Telegram hỗ trợ.
+            Đội ngũ hỗ trợ của chúng tôi sẵn sàng giải đáp mọi câu hỏi. Liên hệ
+            qua fanpage, email hoặc nhóm Telegram hỗ trợ.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button asChild className="font-bold gap-1.5">
-              <Link href="/products">
+              <Link href="/">
                 Mua hàng ngay <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>

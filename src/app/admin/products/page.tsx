@@ -12,23 +12,36 @@ import {
   Layers,
   CheckCircle2,
   AlertTriangle,
-  Play,
   Edit3,
   Trash2,
-  ExternalLink,
   Eye,
   EyeOff,
   Star,
-  Settings2,
+  Truck,
+  ChevronDown,
+  SlidersHorizontal,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import Link from "next/link";
-import { DEFAULT_PRODUCT_IMAGE, getProductImageUrl } from "@/lib/utils/product-image";
+import { cn } from "@/lib/utils";
+import { AdminPagination } from "@/components/admin/admin-pagination";
+import {
+  DEFAULT_PRODUCT_IMAGE,
+  getProductImageUrl,
+} from "@/lib/utils/product-image";
 
 interface ProductItem {
   id: string;
@@ -62,6 +75,53 @@ interface ProductItem {
   mappingsCount: number;
 }
 
+/**
+ * Native <select> dressed up with a leading icon: keeps keyboard/mobile
+ * behaviour of the platform control while matching the toolbar height.
+ */
+function FilterSelect({
+  icon: Icon,
+  label,
+  value,
+  onChange,
+  className,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const isActive = value !== "ALL" && value !== "";
+
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      <Icon
+        className={cn(
+          "pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+          isActive ? "text-primary" : "text-muted-foreground",
+        )}
+      />
+      <select
+        value={value}
+        aria-label={label}
+        onChange={(event) => onChange(event.target.value)}
+        className={cn(
+          "h-8 w-full cursor-pointer appearance-none truncate rounded-lg border bg-background pl-8 pr-7 text-[11px] font-semibold transition-colors hover:border-primary/40 focus:border-primary focus:outline-none",
+          isActive
+            ? "border-primary/40 bg-primary/5 text-primary"
+            : "text-foreground",
+        )}
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+    </div>
+  );
+}
+
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -84,11 +144,14 @@ export default function AdminProductsPage() {
   const [selectedStatus, setSelectedStatus] = useState("ALL");
   const [selectedPricingMode, setSelectedPricingMode] = useState("ALL");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
   // Ref to always track latest active filters so realtime updates and async callbacks never lose filter context
   const filtersRef = useRef({
     page: 1,
+    pageSize: 25,
     searchTerm: "",
     selectedCategory: "",
     selectedSupplier: "ALL",
@@ -99,47 +162,72 @@ export default function AdminProductsPage() {
   useEffect(() => {
     filtersRef.current = {
       page,
+      pageSize,
       searchTerm,
       selectedCategory,
       selectedSupplier,
       selectedStatus,
       selectedPricingMode,
     };
-  }, [page, searchTerm, selectedCategory, selectedSupplier, selectedStatus, selectedPricingMode]);
+  }, [
+    page,
+    pageSize,
+    searchTerm,
+    selectedCategory,
+    selectedSupplier,
+    selectedStatus,
+    selectedPricingMode,
+  ]);
 
   // Modal: Edit Price & Profit
-  const [pricingModalProduct, setPricingModalProduct] = useState<ProductItem | null>(null);
-  const [editPricingMode, setEditPricingMode] = useState<"AUTO" | "MANUAL">("AUTO");
-  const [editProfitType, setEditProfitType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
+  const [pricingModalProduct, setPricingModalProduct] =
+    useState<ProductItem | null>(null);
+  const [editPricingMode, setEditPricingMode] = useState<"AUTO" | "MANUAL">(
+    "AUTO",
+  );
+  const [editProfitType, setEditProfitType] = useState<"PERCENTAGE" | "FIXED">(
+    "PERCENTAGE",
+  );
   const [editProfitValue, setEditProfitValue] = useState("10");
   const [editManualSellingPrice, setEditManualSellingPrice] = useState("");
 
   // Modal: Add / Edit Full Product
-  const [editModalProduct, setEditModalProduct] = useState<Partial<ProductItem> | null>(null);
+  const [editModalProduct, setEditModalProduct] =
+    useState<Partial<ProductItem> | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPricingModalOpen, setBulkPricingModalOpen] = useState(false);
-  const [bulkProfitType, setBulkProfitType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
+  const [bulkProfitType, setBulkProfitType] = useState<"PERCENTAGE" | "FIXED">(
+    "PERCENTAGE",
+  );
   const [bulkProfitValue, setBulkProfitValue] = useState("15");
-  const [bulkPricingMode, setBulkPricingMode] = useState<"AUTO" | "MANUAL">("AUTO");
+  const [bulkPricingMode, setBulkPricingMode] = useState<"AUTO" | "MANUAL">(
+    "AUTO",
+  );
   const [bulkManualPrice, setBulkManualPrice] = useState("");
 
-  const isAllSelected = products.length > 0 && products.every((p) => selectedIds.includes(p.id));
-  const isSomeSelected = products.some((p) => selectedIds.includes(p.id)) && !isAllSelected;
+  const isAllSelected =
+    products.length > 0 && products.every((p) => selectedIds.includes(p.id));
+  const isSomeSelected =
+    products.some((p) => selectedIds.includes(p.id)) && !isAllSelected;
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !products.some((p) => p.id === id)));
+      setSelectedIds((prev) =>
+        prev.filter((id) => !products.some((p) => p.id === id)),
+      );
     } else {
-      setSelectedIds((prev) => [...new Set([...prev, ...products.map((p) => p.id)])]);
+      setSelectedIds((prev) => [
+        ...new Set([...prev, ...products.map((p) => p.id)]),
+      ]);
     }
   };
 
   const handleToggleSelectOne = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
@@ -167,7 +255,7 @@ export default function AdminProductsPage() {
       try {
         const params = new URLSearchParams({
           page: activeFilters.page.toString(),
-          limit: "25",
+          limit: activeFilters.pageSize.toString(),
           search: activeFilters.searchTerm,
           categoryId: activeFilters.selectedCategory,
           supplierId: activeFilters.selectedSupplier,
@@ -185,9 +273,10 @@ export default function AdminProductsPage() {
               activeCount: 0,
               outOfStockCount: 0,
               autoPricingCount: 0,
-            }
+            },
           );
           setTotalPages(json.data.pagination?.totalPages || 1);
+          setTotal(json.data.pagination?.total || 0);
           if (json.data.filterOptions) {
             setCategories(json.data.filterOptions.categories || []);
             setSuppliers(json.data.filterOptions.suppliers || []);
@@ -202,7 +291,7 @@ export default function AdminProductsPage() {
         setIsRefreshing(false);
       }
     },
-    []
+    [],
   );
 
   // Initial load
@@ -235,6 +324,32 @@ export default function AdminProductsPage() {
     fetchProducts({ filters: { page: 1, searchTerm } });
   };
 
+  const hasActiveFilters =
+    Boolean(searchTerm) ||
+    Boolean(selectedCategory) ||
+    selectedSupplier !== "ALL" ||
+    selectedStatus !== "ALL" ||
+    selectedPricingMode !== "ALL";
+
+  const handleClearFilters = () => {
+    setSearchTerm("");
+    setSelectedCategory("");
+    setSelectedSupplier("ALL");
+    setSelectedStatus("ALL");
+    setSelectedPricingMode("ALL");
+    setPage(1);
+    fetchProducts({
+      filters: {
+        page: 1,
+        searchTerm: "",
+        selectedCategory: "",
+        selectedSupplier: "ALL",
+        selectedStatus: "ALL",
+        selectedPricingMode: "ALL",
+      },
+    });
+  };
+
   const handleExecuteBulkAction = async (action: string, data?: any) => {
     if (selectedIds.length === 0) return;
     setActionLoading(`bulk-${action}`);
@@ -249,7 +364,10 @@ export default function AdminProductsPage() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Thao tác hàng loạt thất bại");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Thao tác hàng loạt thất bại",
+        );
       toast.success(json.message || "Thao tác thành công!");
       if (action === "DELETE") {
         setSelectedIds([]);
@@ -270,8 +388,13 @@ export default function AdminProductsPage() {
         method: "POST",
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Đồng bộ SKU thất bại");
-      toast.success(json.message || "Đã đồng bộ SKU từ nhà cung cấp thành công!");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Đồng bộ SKU thất bại",
+        );
+      toast.success(
+        json.message || "Đã đồng bộ SKU từ nhà cung cấp thành công!",
+      );
       fetchProducts({ silent: true });
     } catch (err: any) {
       toast.error(err.message);
@@ -285,7 +408,7 @@ export default function AdminProductsPage() {
     const nextStatus = product.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     setActionLoading(`toggle-${product.id}`);
     setProducts((prev) =>
-      prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p))
+      prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p)),
     );
     try {
       const res = await fetch(`/api/admin/products/${product.id}`, {
@@ -294,14 +417,21 @@ export default function AdminProductsPage() {
         body: JSON.stringify({ status: nextStatus }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Cập nhật trạng thái thất bại");
-      toast.success(`Đã chuyển trạng thái sang ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`);
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Cập nhật trạng thái thất bại",
+        );
+      toast.success(
+        `Đã chuyển trạng thái sang ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`,
+      );
       fetchProducts({ silent: true });
     } catch (err: any) {
       toast.error(err.message);
       // Rollback
       setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, status: product.status } : p))
+        prev.map((p) =>
+          p.id === product.id ? { ...p, status: product.status } : p,
+        ),
       );
     } finally {
       setActionLoading(null);
@@ -313,7 +443,9 @@ export default function AdminProductsPage() {
     const nextHidden = !product.isHidden;
     setActionLoading(`hidden-${product.id}`);
     setProducts((prev) =>
-      prev.map((p) => (p.id === product.id ? { ...p, isHidden: nextHidden } : p))
+      prev.map((p) =>
+        p.id === product.id ? { ...p, isHidden: nextHidden } : p,
+      ),
     );
     try {
       const res = await fetch(`/api/admin/products/${product.id}`, {
@@ -322,13 +454,22 @@ export default function AdminProductsPage() {
         body: JSON.stringify({ isHidden: nextHidden }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Cập nhật hiển thị thất bại");
-      toast.success(nextHidden ? "Đã ẩn sản phẩm khỏi trang chủ" : "Đã hiện sản phẩm trên trang chủ");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Cập nhật hiển thị thất bại",
+        );
+      toast.success(
+        nextHidden
+          ? "Đã ẩn sản phẩm khỏi trang chủ"
+          : "Đã hiện sản phẩm trên trang chủ",
+      );
       fetchProducts({ silent: true });
     } catch (err: any) {
       toast.error(err.message);
       setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, isHidden: product.isHidden } : p))
+        prev.map((p) =>
+          p.id === product.id ? { ...p, isHidden: product.isHidden } : p,
+        ),
       );
     } finally {
       setActionLoading(null);
@@ -364,8 +505,13 @@ export default function AdminProductsPage() {
         body: JSON.stringify(body),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Cập nhật giá bán thất bại");
-      toast.success("Đã cập nhật giá bán & công thức biên lợi nhuận thành công!");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Cập nhật giá bán thất bại",
+        );
+      toast.success(
+        "Đã cập nhật giá bán & công thức biên lợi nhuận thành công!",
+      );
       setPricingModalProduct(null);
       fetchProducts({ silent: true });
     } catch (err: any) {
@@ -381,7 +527,9 @@ export default function AdminProductsPage() {
     setActionLoading("save-full");
     try {
       const isCreate = isCreatingNew;
-      const url = isCreate ? "/api/admin/products" : `/api/admin/products/${editModalProduct.id}`;
+      const url = isCreate
+        ? "/api/admin/products"
+        : `/api/admin/products/${editModalProduct.id}`;
       const method = isCreate ? "POST" : "PUT";
 
       const res = await fetch(url, {
@@ -390,8 +538,15 @@ export default function AdminProductsPage() {
         body: JSON.stringify(editModalProduct),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Lưu sản phẩm thất bại");
-      toast.success(isCreate ? "Tạo sản phẩm mới thành công!" : "Đã cập nhật chi tiết sản phẩm!");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Lưu sản phẩm thất bại",
+        );
+      toast.success(
+        isCreate
+          ? "Tạo sản phẩm mới thành công!"
+          : "Đã cập nhật chi tiết sản phẩm!",
+      );
       setEditModalProduct(null);
       fetchProducts({ silent: true });
     } catch (err: any) {
@@ -403,14 +558,18 @@ export default function AdminProductsPage() {
 
   // Delete Product
   const handleDeleteProduct = async (product: ProductItem) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa sản phẩm "${product.name}"?`)) return;
+    if (!confirm(`Bạn có chắc chắn muốn xóa sản phẩm "${product.name}"?`))
+      return;
     setActionLoading(`delete-${product.id}`);
     try {
       const res = await fetch(`/api/admin/products/${product.id}`, {
         method: "DELETE",
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || json.error?.message || "Xóa sản phẩm thất bại");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Xóa sản phẩm thất bại",
+        );
       toast.success(json.message || "Đã xóa sản phẩm thành công!");
       fetchProducts({ silent: true });
     } catch (err: any) {
@@ -421,7 +580,9 @@ export default function AdminProductsPage() {
   };
 
   // Helper calculation preview for AUTO pricing modal
-  const costNum = pricingModalProduct ? Number(pricingModalProduct.supplierCost) : 0;
+  const costNum = pricingModalProduct
+    ? Number(pricingModalProduct.supplierCost)
+    : 0;
   let simulatedSelling = costNum;
   if (editPricingMode === "AUTO") {
     const val = Number(editProfitValue) || 0;
@@ -443,19 +604,28 @@ export default function AdminProductsPage() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-black">Quản Lý Sản Phẩm & Giá Bán</h1>
             {isRefreshing && (
-              <Badge variant="outline" className="text-[10px] text-primary border-primary/30 bg-primary/5 animate-pulse gap-1 py-0.5 px-2">
-                <RefreshCw className="h-3 w-3 animate-spin" /> Đang cập nhật live...
+              <Badge
+                variant="outline"
+                className="text-[10px] text-primary border-primary/30 bg-primary/5 animate-pulse gap-1 py-0.5 px-2"
+              >
+                <RefreshCw className="h-3 w-3 animate-spin" /> Đang cập nhật
+                live...
               </Badge>
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Theo dõi danh mục sản phẩm số, cấu hình biên lợi nhuận tự động và liên kết nguồn hàng từ nhà cung cấp.
+            Theo dõi danh mục sản phẩm số, cấu hình biên lợi nhuận tự động và
+            liên kết nguồn hàng từ nhà cung cấp.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <Link href="/admin/sync">
-            <Button variant="outline" size="sm" className="font-bold text-xs gap-1.5 shadow-xs">
+            <Button
+              variant="outline"
+              size="sm"
+              className="font-bold text-xs gap-1.5 shadow-xs"
+            >
               <RefreshCw className="h-3.5 w-3.5" /> Trung tâm đồng bộ NCC
             </Button>
           </Link>
@@ -491,7 +661,9 @@ export default function AdminProductsPage() {
             <Package className="h-4 w-4 text-primary" />
           </div>
           <div className="text-2xl font-black">{metrics.total}</div>
-          <p className="text-[11px] text-muted-foreground">Tất cả sản phẩm trong catalogue</p>
+          <p className="text-[11px] text-muted-foreground">
+            Tất cả sản phẩm trong catalogue
+          </p>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-xs space-y-1">
@@ -499,8 +671,12 @@ export default function AdminProductsPage() {
             <span>Đang mở bán</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </div>
-          <div className="text-2xl font-black text-emerald-600">{metrics.activeCount}</div>
-          <p className="text-[11px] text-muted-foreground">Sản phẩm khách hàng có thể mua</p>
+          <div className="text-2xl font-black text-emerald-600">
+            {metrics.activeCount}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Sản phẩm khách hàng có thể mua
+          </p>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-xs space-y-1">
@@ -508,8 +684,12 @@ export default function AdminProductsPage() {
             <span>Hết hàng / Tồn 0</span>
             <AlertTriangle className="h-4 w-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-black text-amber-500">{metrics.outOfStockCount}</div>
-          <p className="text-[11px] text-muted-foreground">Cần NCC bổ sung kho tài khoản</p>
+          <div className="text-2xl font-black text-amber-500">
+            {metrics.outOfStockCount}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Cần NCC bổ sung kho tài khoản
+          </p>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-xs space-y-1">
@@ -517,49 +697,71 @@ export default function AdminProductsPage() {
             <span>Tự động tính giá (AUTO)</span>
             <TrendingUp className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-primary">{metrics.autoPricingCount}</div>
-          <p className="text-[11px] text-muted-foreground">Tự cập nhật theo biến động giá NCC</p>
+          <div className="text-2xl font-black text-primary">
+            {metrics.autoPricingCount}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Tự cập nhật theo biến động giá NCC
+          </p>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="rounded-2xl border bg-card p-4 shadow-xs space-y-3">
-        <form onSubmit={handleSearch} className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder="Tìm theo tên sản phẩm, slug hoặc mã SKU nhà cung cấp..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 pr-8 h-9 text-xs"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm("");
-                  setPage(1);
-                  fetchProducts({ filters: { page: 1, searchTerm: "" } });
-                }}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Xóa tìm kiếm"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+      <div className="rounded-2xl border bg-card p-3 shadow-xs">
+        <form onSubmit={handleSearch} className="space-y-2.5">
+          {/* Row 1: keyword search + submit */}
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="Tìm theo tên sản phẩm, slug hoặc mã SKU nhà cung cấp..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-9 pl-9 pr-8 text-xs"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm("");
+                    setPage(1);
+                    fetchProducts({ filters: { page: 1, searchTerm: "" } });
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                  title="Xóa tìm kiếm"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              size="sm"
+              className="h-9 w-full shrink-0 cursor-pointer px-4 text-xs font-bold sm:w-auto"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Tìm kiếm
+            </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
+          {/* Row 2: field filters */}
+          <div className="flex flex-wrap items-center gap-2 border-t pt-2.5">
+            <span className="flex items-center gap-1.5 pr-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Lọc
+            </span>
+
+            <FilterSelect
+              icon={Layers}
+              label="Lọc theo danh mục"
               value={selectedCategory}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 setSelectedCategory(val);
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedCategory: val } });
               }}
-              className="h-9 rounded-lg border bg-background px-3 text-xs font-semibold cursor-pointer"
+              className="w-full sm:w-48"
             >
               <option value="">Tất cả danh mục</option>
               {categories.map((c) => (
@@ -567,17 +769,18 @@ export default function AdminProductsPage() {
                   {c.name}
                 </option>
               ))}
-            </select>
+            </FilterSelect>
 
-            <select
+            <FilterSelect
+              icon={Truck}
+              label="Lọc theo nhà cung cấp"
               value={selectedSupplier}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 setSelectedSupplier(val);
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedSupplier: val } });
               }}
-              className="h-9 rounded-lg border bg-background px-3 text-xs font-semibold cursor-pointer"
+              className="w-full sm:w-56"
             >
               <option value="ALL">Tất cả nhà cung cấp</option>
               {suppliers.map((s) => (
@@ -585,42 +788,53 @@ export default function AdminProductsPage() {
                   {s.name} ({s.adapterKey})
                 </option>
               ))}
-            </select>
+            </FilterSelect>
 
-            <select
+            <FilterSelect
+              icon={CheckCircle2}
+              label="Lọc theo trạng thái"
               value={selectedStatus}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 setSelectedStatus(val);
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedStatus: val } });
               }}
-              className="h-9 rounded-lg border bg-background px-3 text-xs font-semibold cursor-pointer"
+              className="w-full sm:w-44"
             >
               <option value="ALL">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang mở bán (ACTIVE)</option>
-              <option value="INACTIVE">Tạm ngưng (INACTIVE)</option>
-              <option value="OUT_OF_STOCK">Hết hàng (OOS)</option>
-            </select>
+              <option value="ACTIVE">Đang mở bán</option>
+              <option value="INACTIVE">Tạm ngưng</option>
+              <option value="OUT_OF_STOCK">Hết hàng</option>
+            </FilterSelect>
 
-            <select
+            <FilterSelect
+              icon={DollarSign}
+              label="Lọc theo cơ chế giá"
               value={selectedPricingMode}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 setSelectedPricingMode(val);
                 setPage(1);
-                fetchProducts({ filters: { page: 1, selectedPricingMode: val } });
+                fetchProducts({
+                  filters: { page: 1, selectedPricingMode: val },
+                });
               }}
-              className="h-9 rounded-lg border bg-background px-3 text-xs font-semibold cursor-pointer"
+              className="w-full sm:w-44"
             >
-              <option value="ALL">Cơ chế giá</option>
-              <option value="AUTO">Giá tự động (AUTO)</option>
-              <option value="MANUAL">Ghim thủ công (MANUAL)</option>
-            </select>
+              <option value="ALL">Mọi cơ chế giá</option>
+              <option value="AUTO">Giá tự động</option>
+              <option value="MANUAL">Ghim thủ công</option>
+            </FilterSelect>
 
-            <Button type="submit" size="sm" className="h-9 px-4 text-xs font-bold cursor-pointer">
-              Tìm kiếm
-            </Button>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                title="Bỏ toàn bộ điều kiện lọc"
+              >
+                <X className="h-3.5 w-3.5" /> Xóa lọc
+              </button>
+            )}
           </div>
         </form>
       </div>
@@ -645,7 +859,9 @@ export default function AdminProductsPage() {
               variant="outline"
               size="sm"
               disabled={!!actionLoading}
-              onClick={() => handleExecuteBulkAction("UPDATE_STATUS", { status: "ACTIVE" })}
+              onClick={() =>
+                handleExecuteBulkAction("UPDATE_STATUS", { status: "ACTIVE" })
+              }
               className="h-8 text-xs font-semibold gap-1 text-emerald-600 hover:text-emerald-700 bg-background"
             >
               <CheckCircle2 className="h-3.5 w-3.5" /> Mở bán hàng loạt
@@ -655,7 +871,9 @@ export default function AdminProductsPage() {
               variant="outline"
               size="sm"
               disabled={!!actionLoading}
-              onClick={() => handleExecuteBulkAction("UPDATE_STATUS", { status: "INACTIVE" })}
+              onClick={() =>
+                handleExecuteBulkAction("UPDATE_STATUS", { status: "INACTIVE" })
+              }
               className="h-8 text-xs font-semibold gap-1 text-amber-600 hover:text-amber-700 bg-background"
             >
               <AlertTriangle className="h-3.5 w-3.5" /> Tạm dừng
@@ -690,7 +908,11 @@ export default function AdminProductsPage() {
               variant="outline"
               size="sm"
               disabled={!!actionLoading}
-              onClick={() => handleExecuteBulkAction("UPDATE_VISIBILITY", { isHidden: false })}
+              onClick={() =>
+                handleExecuteBulkAction("UPDATE_VISIBILITY", {
+                  isHidden: false,
+                })
+              }
               className="h-8 text-xs font-semibold gap-1 bg-background"
               title="Hiện trên trang bán hàng"
             >
@@ -701,7 +923,9 @@ export default function AdminProductsPage() {
               variant="outline"
               size="sm"
               disabled={!!actionLoading}
-              onClick={() => handleExecuteBulkAction("UPDATE_VISIBILITY", { isHidden: true })}
+              onClick={() =>
+                handleExecuteBulkAction("UPDATE_VISIBILITY", { isHidden: true })
+              }
               className="h-8 text-xs font-semibold gap-1 bg-background"
               title="Ẩn khỏi trang bán hàng"
             >
@@ -715,7 +939,7 @@ export default function AdminProductsPage() {
               onClick={() => {
                 if (
                   confirm(
-                    `Bạn có chắc chắn muốn xóa ${selectedIds.length} sản phẩm đã chọn không? Hành động này không thể hoàn tác!`
+                    `Bạn có chắc chắn muốn xóa ${selectedIds.length} sản phẩm đã chọn không? Hành động này không thể hoàn tác!`,
                   )
                 ) {
                   handleExecuteBulkAction("DELETE");
@@ -730,12 +954,44 @@ export default function AdminProductsPage() {
       )}
 
       {/* Products Table */}
-      <div className="rounded-2xl border bg-card shadow-xs overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-foreground">
+              Danh sách sản phẩm
+            </span>
+            <Badge
+              variant="outline"
+              className="h-5 rounded-md px-1.5 font-mono text-[10px]"
+            >
+              {products.length}/{metrics.total}
+            </Badge>
+            {loading && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            )}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {isRefreshing
+              ? "Đang cập nhật trực tiếp…"
+              : "Bấm vào trạng thái để bật / tắt bán"}
+          </p>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
+          <table className="w-full min-w-[980px] table-fixed text-left text-xs">
+            <colgroup>
+              <col className="w-10" />
+              <col />
+              <col className="w-[130px]" />
+              <col className="w-[96px]" />
+              <col className="w-[130px]" />
+              <col className="w-[80px]" />
+              <col className="w-[110px]" />
+              <col className="w-[152px]" />
+            </colgroup>
             <thead>
-              <tr className="border-b bg-muted/40 text-muted-foreground font-semibold">
-                <th className="py-3 px-3 w-10 text-center">
+              <tr className="border-b bg-muted/40 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                <th className="px-3 py-2.5 text-center">
                   <input
                     type="checkbox"
                     checked={isAllSelected}
@@ -743,30 +999,40 @@ export default function AdminProductsPage() {
                       if (el) el.indeterminate = isSomeSelected;
                     }}
                     onChange={handleToggleSelectAll}
-                    className="rounded border-muted-foreground/30 text-primary h-4 w-4 cursor-pointer focus:ring-1 focus:ring-primary"
-                    title={isAllSelected ? "Bỏ chọn tất cả trang này" : "Chọn tất cả trang này"}
+                    className="h-4 w-4 cursor-pointer rounded border-muted-foreground/30 text-primary focus:ring-1 focus:ring-primary"
+                    title={
+                      isAllSelected
+                        ? "Bỏ chọn tất cả trang này"
+                        : "Chọn tất cả trang này"
+                    }
                   />
                 </th>
-                <th className="py-3 px-4">Sản phẩm</th>
-                <th className="py-3 px-3">Nguồn Nhà Cung Cấp</th>
-                <th className="py-3 px-3">Giá Vốn (NCC)</th>
-                <th className="py-3 px-3">Giá Bán & Lợi Nhuận</th>
-                <th className="py-3 px-3 text-center">Tồn kho</th>
-                <th className="py-3 px-3 text-center">Trạng thái</th>
-                <th className="py-3 px-4 text-right">Thao tác</th>
+                <th className="px-3 py-2.5">Sản phẩm</th>
+                <th className="px-3 py-2.5">Nguồn NCC</th>
+                <th className="px-3 py-2.5 text-right">Giá vốn</th>
+                <th className="px-3 py-2.5 text-right">Giá bán / Lời</th>
+                <th className="px-3 py-2.5 text-center">Tồn kho</th>
+                <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                <th className="px-3 py-2.5 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {loading && products.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-muted-foreground">
+                  <td
+                    colSpan={8}
+                    className="py-16 text-center text-muted-foreground"
+                  >
                     <Loader2 className="h-6 w-6 animate-spin mx-auto text-primary mb-2" />
                     Đang tải danh sách sản phẩm...
                   </td>
                 </tr>
               ) : products.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-muted-foreground">
+                  <td
+                    colSpan={8}
+                    className="py-16 text-center text-muted-foreground"
+                  >
                     Không tìm thấy sản phẩm nào phù hợp với bộ lọc.
                   </td>
                 </tr>
@@ -779,24 +1045,25 @@ export default function AdminProductsPage() {
                   return (
                     <tr
                       key={p.id}
-                      className={`transition-colors ${
-                        isSelected ? "bg-primary/5 hover:bg-primary/10" : "hover:bg-muted/30"
-                      }`}
+                      className={cn(
+                        "transition-colors",
+                        isSelected ? "bg-primary/5" : "hover:bg-muted/40",
+                      )}
                     >
                       {/* Selection Checkbox */}
-                      <td className="py-3.5 px-3 text-center">
+                      <td className="px-3 py-3 text-center align-middle">
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => handleToggleSelectOne(p.id)}
-                          className="rounded border-muted-foreground/30 text-primary h-4 w-4 cursor-pointer focus:ring-1 focus:ring-primary"
+                          className="h-4 w-4 cursor-pointer rounded border-muted-foreground/30 text-primary focus:ring-1 focus:ring-primary"
                         />
                       </td>
 
                       {/* Product Column */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-start gap-3">
-                          <div className="h-10 w-10 rounded-xl bg-muted/80 border shrink-0 flex items-center justify-center overflow-hidden font-bold text-muted-foreground">
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border bg-muted/60">
                             <img
                               src={getProductImageUrl(p.image)}
                               alt={p.name}
@@ -806,129 +1073,177 @@ export default function AdminProductsPage() {
                               className="h-full w-full object-cover"
                             />
                           </div>
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-sm text-foreground hover:text-primary transition-colors truncate max-w-xs">
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="truncate text-[13px] font-bold text-foreground"
+                                title={p.name}
+                              >
                                 {p.name}
                               </span>
                               {p.isFeatured && (
-                                <Badge className="text-[9px] px-1 py-0 bg-amber-500 text-white gap-0.5">
-                                  <Star className="h-2.5 w-2.5 fill-white" /> Ghim
-                                </Badge>
+                                <span
+                                  className="shrink-0"
+                                  title="Sản phẩm đang ghim"
+                                >
+                                  <Star
+                                    className="h-3 w-3 fill-amber-500 text-amber-500"
+                                    aria-label="Sản phẩm đang ghim"
+                                  />
+                                </span>
                               )}
                               {p.isHidden && (
-                                <Badge variant="secondary" className="text-[9px] px-1 py-0 text-muted-foreground">
-                                  Đang ẩn
-                                </Badge>
+                                <span
+                                  className="shrink-0"
+                                  title="Đang ẩn khỏi trang bán"
+                                >
+                                  <EyeOff
+                                    className="h-3 w-3 text-amber-500"
+                                    aria-label="Đang ẩn khỏi trang bán"
+                                  />
+                                </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+
+                            <div className="mt-1 flex min-w-0 items-center gap-1.5">
                               {p.category && (
-                                <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                                <span
+                                  className="max-w-[55%] truncate rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                                  title={p.category.name}
+                                >
                                   {p.category.name}
-                                </Badge>
+                                </span>
                               )}
-                              <span className="font-mono text-[10px] text-muted-foreground/80">/{p.slug}</span>
+                              <span
+                                className="truncate font-mono text-[10px] text-muted-foreground/70"
+                                title={`/${p.slug}`}
+                              >
+                                /{p.slug}
+                              </span>
                             </div>
                           </div>
                         </div>
                       </td>
 
                       {/* Supplier Column */}
-                      <td className="py-3.5 px-3">
+                      <td className="px-3 py-3">
                         {p.activeSupplier ? (
-                          <div className="space-y-0.5">
-                            <span className="font-semibold text-primary block truncate max-w-[140px]">
+                          <div className="min-w-0">
+                            <span
+                              className="block truncate font-semibold text-primary"
+                              title={p.activeSupplier.name}
+                            >
                               {p.activeSupplier.name}
                             </span>
-                            <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-muted-foreground">SKU:</span>
-                              <code className="text-[10px] bg-muted px-1 rounded font-mono font-bold">
+                            <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+                              <span className="shrink-0">SKU</span>
+                              <code
+                                className="truncate rounded bg-muted px-1 font-mono font-bold"
+                                title={p.activeSupplier.supplierProductId}
+                              >
                                 {p.activeSupplier.supplierProductId}
                               </code>
-                            </div>
+                            </span>
                           </div>
                         ) : (
-                          <span className="text-muted-foreground text-[11px] italic">Tự quản lý kho</span>
+                          <span className="text-[11px] italic text-muted-foreground">
+                            Tự quản lý kho
+                          </span>
                         )}
                       </td>
 
                       {/* Cost Column */}
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span className="font-mono font-bold text-muted-foreground">
+                      <td className="whitespace-nowrap px-3 py-3 text-right align-middle">
+                        <span className="font-mono font-semibold tabular-nums text-muted-foreground">
                           {Number(p.supplierCost).toLocaleString("vi-VN")} đ
                         </span>
                       </td>
 
                       {/* Price & Profit Margin Column */}
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-black text-sm text-foreground">
-                              {Number(p.sellingPrice).toLocaleString("vi-VN")} đ
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={`text-[9px] px-1 py-0 font-bold ${
-                                isAuto ? "border-primary/40 text-primary bg-primary/5" : "border-muted-foreground/40 text-muted-foreground"
-                              }`}
-                            >
-                              {isAuto ? "AUTO" : "MANUAL"}
-                            </Badge>
-                          </div>
-                          <div className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                            <span>+{Number(p.profitAmount).toLocaleString("vi-VN")} đ</span>
-                            <span className="text-[10px] text-muted-foreground">({p.profitRatePercent}%)</span>
-                          </div>
+                      <td className="whitespace-nowrap px-3 py-3 text-right align-middle">
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="font-mono text-[13px] font-black tabular-nums text-foreground">
+                            {Number(p.sellingPrice).toLocaleString("vi-VN")} đ
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded px-1 text-[9px] font-bold",
+                              isAuto
+                                ? "bg-primary/10 text-primary"
+                                : "bg-muted text-muted-foreground",
+                            )}
+                            title={
+                              isAuto
+                                ? "Giá tự động theo nhà cung cấp"
+                                : "Giá ghim thủ công"
+                            }
+                          >
+                            {isAuto ? "AUTO" : "MANUAL"}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 whitespace-nowrap text-[10px] font-semibold text-emerald-600">
+                          +{Number(p.profitAmount).toLocaleString("vi-VN")} đ
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            ({p.profitRatePercent}%)
+                          </span>
                         </div>
                       </td>
 
                       {/* Stock Column */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <td className="px-3 py-3 text-center align-middle">
                         {p.stock === null ? (
-                          <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600">
+                          <span className="text-[10px] font-semibold text-emerald-600">
                             Không giới hạn
-                          </Badge>
+                          </span>
                         ) : p.stock <= 0 ? (
                           <Badge variant="destructive" className="text-[10px]">
-                            Hết hàng (0)
+                            Hết hàng
                           </Badge>
                         ) : (
-                          <Badge variant="secondary" className="text-[11px] font-bold font-mono">
-                            {p.stock} cái
-                          </Badge>
+                          <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                            {p.stock.toLocaleString("vi-VN")}
+                          </span>
                         )}
                       </td>
 
                       {/* Status Column */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <td className="px-3 py-3 text-center align-middle">
                         <button
+                          type="button"
                           onClick={() => handleToggleStatus(p)}
                           disabled={actionLoading === `toggle-${p.id}`}
-                          className="cursor-pointer"
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-60",
+                            p.status === "ACTIVE"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400",
+                          )}
                           title="Click để bật/tắt bán"
                         >
-                          <Badge
-                            variant={p.status === "ACTIVE" ? "default" : "secondary"}
-                            className="text-[10px] font-bold cursor-pointer"
-                          >
-                            {p.status === "ACTIVE" ? "ĐANG BÁN" : "TẠM DỪNG"}
-                          </Badge>
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              p.status === "ACTIVE"
+                                ? "bg-emerald-500"
+                                : "bg-amber-500",
+                            )}
+                          />
+                          {p.status === "ACTIVE" ? "Đang bán" : "Tạm dừng"}
                         </button>
                       </td>
 
                       {/* Actions Column */}
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="px-3 py-3 text-right align-middle">
+                        <div className="flex items-center justify-end gap-0.5">
                           <Button
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => openPricingModal(p)}
-                            className="h-7 px-2 text-[11px] font-semibold gap-1"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
                             title="Sửa công thức giá & biên lợi nhuận"
                           >
-                            <DollarSign className="h-3 w-3 text-primary" />
-                            Giá & Lời
+                            <DollarSign className="h-3.5 w-3.5" />
                           </Button>
 
                           {hasSupplier && (
@@ -967,9 +1282,17 @@ export default function AdminProductsPage() {
                             onClick={() => handleToggleHidden(p)}
                             disabled={actionLoading === `hidden-${p.id}`}
                             className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                            title={p.isHidden ? "Hiện trên trang chủ" : "Ẩn khỏi trang chủ"}
+                            title={
+                              p.isHidden
+                                ? "Hiện trên trang chủ"
+                                : "Ẩn khỏi trang chủ"
+                            }
                           >
-                            {p.isHidden ? <EyeOff className="h-3.5 w-3.5 text-amber-500" /> : <Eye className="h-3.5 w-3.5" />}
+                            {p.isHidden ? (
+                              <EyeOff className="h-3.5 w-3.5 text-amber-500" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
                           </Button>
 
                           <Button
@@ -992,42 +1315,25 @@ export default function AdminProductsPage() {
           </table>
         </div>
 
-        {/* Pagination Footer */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between p-4 border-t text-xs text-muted-foreground">
-            <div>
-              Trang {page} / {totalPages}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => {
-                  const newPage = Math.max(1, page - 1);
-                  setPage(newPage);
-                  fetchProducts({ filters: { page: newPage } });
-                }}
-                className="h-7 text-xs font-semibold cursor-pointer"
-              >
-                Trang trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => {
-                  const newPage = Math.min(totalPages, page + 1);
-                  setPage(newPage);
-                  fetchProducts({ filters: { page: newPage } });
-                }}
-                className="h-7 text-xs font-semibold cursor-pointer"
-              >
-                Trang sau
-              </Button>
-            </div>
-          </div>
-        )}
+        {/* Table footer / pagination */}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          pageSizeOptions={[10, 25, 50, 100]}
+          loading={loading || isRefreshing}
+          itemLabel="sản phẩm"
+          onPageChange={(next) => {
+            setPage(next);
+            fetchProducts({ filters: { page: next } });
+          }}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+            fetchProducts({ filters: { page: 1, pageSize: size } });
+          }}
+        />
       </div>
 
       {/* Modal 1: Quick Pricing & Profit Formula */}
@@ -1040,7 +1346,10 @@ export default function AdminProductsPage() {
                 Cài Đặt Giá & Biên Lợi Nhuận
               </DialogTitle>
               <DialogDescription className="text-xs truncate max-w-sm">
-                Sản phẩm: <span className="font-bold text-foreground">{pricingModalProduct.name}</span>
+                Sản phẩm:{" "}
+                <span className="font-bold text-foreground">
+                  {pricingModalProduct.name}
+                </span>
               </DialogDescription>
             </DialogHeader>
 
@@ -1048,7 +1357,9 @@ export default function AdminProductsPage() {
               {/* Cost Highlight */}
               <div className="rounded-xl border bg-muted/40 p-3 flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] text-muted-foreground block font-medium">Giá vốn hiện tại từ NCC</span>
+                  <span className="text-[11px] text-muted-foreground block font-medium">
+                    Giá vốn hiện tại từ NCC
+                  </span>
                   <span className="text-base font-mono font-black text-foreground">
                     {costNum.toLocaleString("vi-VN")} đ
                   </span>
@@ -1062,7 +1373,9 @@ export default function AdminProductsPage() {
 
               {/* Pricing Mode Radio */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-muted-foreground">Cơ chế định giá</label>
+                <label className="font-semibold text-muted-foreground">
+                  Cơ chế định giá
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1073,8 +1386,12 @@ export default function AdminProductsPage() {
                         : "hover:bg-muted text-muted-foreground"
                     }`}
                   >
-                    <span className="font-bold block text-xs">Tự động (AUTO)</span>
-                    <span className="text-[10px] block opacity-80 mt-0.5">Tự tính giá theo vốn NCC + Lời</span>
+                    <span className="font-bold block text-xs">
+                      Tự động (AUTO)
+                    </span>
+                    <span className="text-[10px] block opacity-80 mt-0.5">
+                      Tự tính giá theo vốn NCC + Lời
+                    </span>
                   </button>
 
                   <button
@@ -1086,8 +1403,12 @@ export default function AdminProductsPage() {
                         : "hover:bg-muted text-muted-foreground"
                     }`}
                   >
-                    <span className="font-bold block text-xs">Ghim thủ công (MANUAL)</span>
-                    <span className="text-[10px] block opacity-80 mt-0.5">Đặt một mức giá cố định duy nhất</span>
+                    <span className="font-bold block text-xs">
+                      Ghim thủ công (MANUAL)
+                    </span>
+                    <span className="text-[10px] block opacity-80 mt-0.5">
+                      Đặt một mức giá cố định duy nhất
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1096,10 +1417,14 @@ export default function AdminProductsPage() {
                 <div className="space-y-3 pt-1 border-t">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="font-semibold text-muted-foreground">Loại lợi nhuận</label>
+                      <label className="font-semibold text-muted-foreground">
+                        Loại lợi nhuận
+                      </label>
                       <select
                         value={editProfitType}
-                        onChange={(e) => setEditProfitType(e.target.value as any)}
+                        onChange={(e) =>
+                          setEditProfitType(e.target.value as any)
+                        }
                         className="w-full h-9 rounded-lg border bg-background px-3 text-xs font-semibold"
                       >
                         <option value="PERCENTAGE">Phần trăm (%)</option>
@@ -1109,7 +1434,8 @@ export default function AdminProductsPage() {
 
                     <div className="space-y-1.5">
                       <label className="font-semibold text-muted-foreground">
-                        Giá trị lời ({editProfitType === "PERCENTAGE" ? "%" : "VNĐ"})
+                        Giá trị lời (
+                        {editProfitType === "PERCENTAGE" ? "%" : "VNĐ"})
                       </label>
                       <Input
                         type="number"
@@ -1122,7 +1448,9 @@ export default function AdminProductsPage() {
                 </div>
               ) : (
                 <div className="space-y-1.5 pt-1 border-t">
-                  <label className="font-semibold text-muted-foreground">Giá bán niêm yết (VNĐ) *</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Giá bán niêm yết (VNĐ) *
+                  </label>
                   <Input
                     type="number"
                     value={editManualSellingPrice}
@@ -1136,7 +1464,9 @@ export default function AdminProductsPage() {
               {/* Simulation Result Box */}
               <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground font-medium">Giá bán khách hàng sẽ thấy:</span>
+                  <span className="text-muted-foreground font-medium">
+                    Giá bán khách hàng sẽ thấy:
+                  </span>
                   <span className="font-mono font-black text-base text-primary">
                     {simulatedSelling.toLocaleString("vi-VN")} đ
                   </span>
@@ -1149,11 +1479,19 @@ export default function AdminProductsPage() {
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setPricingModalProduct(null)}>
+              <Button
+                variant="outline"
+                onClick={() => setPricingModalProduct(null)}
+              >
                 Hủy
               </Button>
-              <Button onClick={handleSavePricing} disabled={actionLoading === "save-pricing"}>
-                {actionLoading === "save-pricing" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              <Button
+                onClick={handleSavePricing}
+                disabled={actionLoading === "save-pricing"}
+              >
+                {actionLoading === "save-pricing" && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
                 Lưu cài đặt giá
               </Button>
             </DialogFooter>
@@ -1168,21 +1506,31 @@ export default function AdminProductsPage() {
             <DialogHeader>
               <DialogTitle className="text-base font-bold flex items-center gap-2">
                 <Package className="h-5 w-5 text-primary" />
-                {isCreatingNew ? "Thêm Sản Phẩm Mới" : "Chỉnh Sửa Chi Tiết Sản Phẩm"}
+                {isCreatingNew
+                  ? "Thêm Sản Phẩm Mới"
+                  : "Chỉnh Sửa Chi Tiết Sản Phẩm"}
               </DialogTitle>
               <DialogDescription className="text-xs">
-                Cập nhật thông tin hiển thị, danh mục và cấu hình bán hàng cho SKU này.
+                Cập nhật thông tin hiển thị, danh mục và cấu hình bán hàng cho
+                SKU này.
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-2 text-xs">
               <div className="space-y-1.5">
-                <label className="font-semibold text-muted-foreground">Tên sản phẩm *</label>
+                <label className="font-semibold text-muted-foreground">
+                  Tên sản phẩm *
+                </label>
                 <Input
                   type="text"
                   required
                   value={editModalProduct.name || ""}
-                  onChange={(e) => setEditModalProduct({ ...editModalProduct, name: e.target.value })}
+                  onChange={(e) =>
+                    setEditModalProduct({
+                      ...editModalProduct,
+                      name: e.target.value,
+                    })
+                  }
                   placeholder="Ví dụ: Tài khoản Netflix 1 tháng Premium 4K"
                   className="h-9 text-xs font-semibold"
                 />
@@ -1190,10 +1538,17 @@ export default function AdminProductsPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-muted-foreground">Danh mục</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Danh mục
+                  </label>
                   <select
                     value={editModalProduct.categoryId || ""}
-                    onChange={(e) => setEditModalProduct({ ...editModalProduct, categoryId: e.target.value || null })}
+                    onChange={(e) =>
+                      setEditModalProduct({
+                        ...editModalProduct,
+                        categoryId: e.target.value || null,
+                      })
+                    }
                     className="w-full h-9 rounded-lg border bg-background px-3 text-xs font-semibold"
                   >
                     <option value="">Không phân loại</option>
@@ -1206,14 +1561,22 @@ export default function AdminProductsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-muted-foreground">Tồn kho (để trống nếu vô hạn)</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Tồn kho (để trống nếu vô hạn)
+                  </label>
                   <Input
                     type="number"
-                    value={editModalProduct.stock !== undefined && editModalProduct.stock !== null ? editModalProduct.stock : ""}
+                    value={
+                      editModalProduct.stock !== undefined &&
+                      editModalProduct.stock !== null
+                        ? editModalProduct.stock
+                        : ""
+                    }
                     onChange={(e) =>
                       setEditModalProduct({
                         ...editModalProduct,
-                        stock: e.target.value !== "" ? Number(e.target.value) : null,
+                        stock:
+                          e.target.value !== "" ? Number(e.target.value) : null,
                       })
                     }
                     placeholder="Vô hạn / Theo NCC"
@@ -1223,22 +1586,36 @@ export default function AdminProductsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-semibold text-muted-foreground">URL Hình ảnh</label>
+                <label className="font-semibold text-muted-foreground">
+                  URL Hình ảnh
+                </label>
                 <Input
                   type="text"
                   value={editModalProduct.image || ""}
-                  onChange={(e) => setEditModalProduct({ ...editModalProduct, image: e.target.value })}
+                  onChange={(e) =>
+                    setEditModalProduct({
+                      ...editModalProduct,
+                      image: e.target.value,
+                    })
+                  }
                   placeholder="https://..."
                   className="h-9 text-xs font-mono"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-semibold text-muted-foreground">Mô tả sản phẩm</label>
+                <label className="font-semibold text-muted-foreground">
+                  Mô tả sản phẩm
+                </label>
                 <textarea
                   rows={3}
                   value={editModalProduct.description || ""}
-                  onChange={(e) => setEditModalProduct({ ...editModalProduct, description: e.target.value })}
+                  onChange={(e) =>
+                    setEditModalProduct({
+                      ...editModalProduct,
+                      description: e.target.value,
+                    })
+                  }
                   placeholder="Thông tin chi tiết gói tài khoản, hướng dẫn kích hoạt..."
                   className="w-full rounded-lg border bg-background p-2.5 text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                 />
@@ -1246,21 +1623,35 @@ export default function AdminProductsPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-muted-foreground">Giá vốn (VNĐ)</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Giá vốn (VNĐ)
+                  </label>
                   <Input
                     type="number"
                     value={editModalProduct.supplierCost || "0"}
-                    onChange={(e) => setEditModalProduct({ ...editModalProduct, supplierCost: e.target.value })}
+                    onChange={(e) =>
+                      setEditModalProduct({
+                        ...editModalProduct,
+                        supplierCost: e.target.value,
+                      })
+                    }
                     className="h-9 text-xs font-mono font-bold"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-muted-foreground">Giá bán niêm yết (VNĐ)</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Giá bán niêm yết (VNĐ)
+                  </label>
                   <Input
                     type="number"
                     value={editModalProduct.sellingPrice || "0"}
-                    onChange={(e) => setEditModalProduct({ ...editModalProduct, sellingPrice: e.target.value })}
+                    onChange={(e) =>
+                      setEditModalProduct({
+                        ...editModalProduct,
+                        sellingPrice: e.target.value,
+                      })
+                    }
                     className="h-9 text-xs font-mono font-bold text-primary"
                   />
                 </div>
@@ -1271,7 +1662,12 @@ export default function AdminProductsPage() {
                   <input
                     type="checkbox"
                     checked={editModalProduct.isFeatured || false}
-                    onChange={(e) => setEditModalProduct({ ...editModalProduct, isFeatured: e.target.checked })}
+                    onChange={(e) =>
+                      setEditModalProduct({
+                        ...editModalProduct,
+                        isFeatured: e.target.checked,
+                      })
+                    }
                     className="rounded border-muted-foreground/30 text-primary h-4 w-4"
                   />
                   Ghim nổi bật trên trang chủ
@@ -1281,7 +1677,12 @@ export default function AdminProductsPage() {
                   <input
                     type="checkbox"
                     checked={editModalProduct.isHidden || false}
-                    onChange={(e) => setEditModalProduct({ ...editModalProduct, isHidden: e.target.checked })}
+                    onChange={(e) =>
+                      setEditModalProduct({
+                        ...editModalProduct,
+                        isHidden: e.target.checked,
+                      })
+                    }
                     className="rounded border-muted-foreground/30 text-primary h-4 w-4"
                   />
                   Ẩn sản phẩm khỏi danh mục
@@ -1290,11 +1691,19 @@ export default function AdminProductsPage() {
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setEditModalProduct(null)}>
+              <Button
+                variant="outline"
+                onClick={() => setEditModalProduct(null)}
+              >
                 Hủy
               </Button>
-              <Button onClick={handleSaveFullProduct} disabled={actionLoading === "save-full"}>
-                {actionLoading === "save-full" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              <Button
+                onClick={handleSaveFullProduct}
+                disabled={actionLoading === "save-full"}
+              >
+                {actionLoading === "save-full" && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
                 {isCreatingNew ? "Tạo sản phẩm" : "Lưu thay đổi"}
               </Button>
             </DialogFooter>
@@ -1303,7 +1712,10 @@ export default function AdminProductsPage() {
       )}
 
       {/* Modal: Bulk Pricing & Profit Margin */}
-      <Dialog open={bulkPricingModalOpen} onOpenChange={setBulkPricingModalOpen}>
+      <Dialog
+        open={bulkPricingModalOpen}
+        onOpenChange={setBulkPricingModalOpen}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-lg font-black flex items-center gap-2">
@@ -1311,14 +1723,17 @@ export default function AdminProductsPage() {
               Cập nhật giá hàng loạt ({selectedIds.length} sản phẩm)
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Thiết lập công thức tính giá bán hoặc biên lợi nhuận cho toàn bộ {selectedIds.length} sản phẩm đang được chọn.
+              Thiết lập công thức tính giá bán hoặc biên lợi nhuận cho toàn bộ{" "}
+              {selectedIds.length} sản phẩm đang được chọn.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
             {/* Mode selection */}
             <div className="space-y-1.5">
-              <label className="font-semibold text-muted-foreground">Cơ chế định giá</label>
+              <label className="font-semibold text-muted-foreground">
+                Cơ chế định giá
+              </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1330,7 +1745,9 @@ export default function AdminProductsPage() {
                   }`}
                 >
                   <div className="font-bold">Tự động (AUTO)</div>
-                  <div className="text-[11px] opacity-80 mt-0.5">Giá vốn NCC + Biên lợi nhuận</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    Giá vốn NCC + Biên lợi nhuận
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -1342,7 +1759,9 @@ export default function AdminProductsPage() {
                   }`}
                 >
                   <div className="font-bold">Ghim cố định (MANUAL)</div>
-                  <div className="text-[11px] opacity-80 mt-0.5">Đặt một mức giá bán cố định</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    Đặt một mức giá bán cố định
+                  </div>
                 </button>
               </div>
             </div>
@@ -1350,7 +1769,9 @@ export default function AdminProductsPage() {
             {bulkPricingMode === "AUTO" ? (
               <div className="space-y-3 p-3 rounded-xl bg-muted/40 border">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-muted-foreground">Cách tính biên lợi nhuận</label>
+                  <label className="font-semibold text-muted-foreground">
+                    Cách tính biên lợi nhuận
+                  </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1379,7 +1800,9 @@ export default function AdminProductsPage() {
 
                 <div className="space-y-1.5">
                   <label className="font-semibold text-muted-foreground">
-                    {bulkProfitType === "PERCENTAGE" ? "Tỷ lệ lời (%) cộng thêm vào giá vốn" : "Số tiền lời (VNĐ) cộng thêm"}
+                    {bulkProfitType === "PERCENTAGE"
+                      ? "Tỷ lệ lời (%) cộng thêm vào giá vốn"
+                      : "Số tiền lời (VNĐ) cộng thêm"}
                   </label>
                   <Input
                     type="number"
@@ -1387,7 +1810,11 @@ export default function AdminProductsPage() {
                     step={bulkProfitType === "PERCENTAGE" ? "1" : "1000"}
                     value={bulkProfitValue}
                     onChange={(e) => setBulkProfitValue(e.target.value)}
-                    placeholder={bulkProfitType === "PERCENTAGE" ? "Ví dụ: 15" : "Ví dụ: 5000"}
+                    placeholder={
+                      bulkProfitType === "PERCENTAGE"
+                        ? "Ví dụ: 15"
+                        : "Ví dụ: 5000"
+                    }
                     className="h-9 text-xs font-mono font-bold"
                   />
                   <p className="text-[11px] text-muted-foreground">
@@ -1399,7 +1826,9 @@ export default function AdminProductsPage() {
               </div>
             ) : (
               <div className="space-y-1.5 p-3 rounded-xl bg-muted/40 border">
-                <label className="font-semibold text-muted-foreground">Giá bán niêm yết mới (VNĐ)</label>
+                <label className="font-semibold text-muted-foreground">
+                  Giá bán niêm yết mới (VNĐ)
+                </label>
                 <Input
                   type="number"
                   min="0"
@@ -1410,14 +1839,19 @@ export default function AdminProductsPage() {
                   className="h-9 text-xs font-mono font-bold"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Tất cả {selectedIds.length} sản phẩm sẽ được gán giá bán này bất kể giá vốn NCC.
+                  Tất cả {selectedIds.length} sản phẩm sẽ được gán giá bán này
+                  bất kể giá vốn NCC.
                 </p>
               </div>
             )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setBulkPricingModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBulkPricingModalOpen(false)}
+            >
               Hủy
             </Button>
             <Button
@@ -1428,12 +1862,17 @@ export default function AdminProductsPage() {
                   pricingMode: bulkPricingMode,
                   profitType: bulkProfitType,
                   profitValue: Number(bulkProfitValue) || 10,
-                  sellingPrice: bulkPricingMode === "MANUAL" ? Number(bulkManualPrice) || 0 : undefined,
+                  sellingPrice:
+                    bulkPricingMode === "MANUAL"
+                      ? Number(bulkManualPrice) || 0
+                      : undefined,
                 });
                 setBulkPricingModalOpen(false);
               }}
             >
-              {actionLoading === "bulk-UPDATE_PRICING" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {actionLoading === "bulk-UPDATE_PRICING" && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}
               Áp dụng cho {selectedIds.length} sản phẩm
             </Button>
           </DialogFooter>

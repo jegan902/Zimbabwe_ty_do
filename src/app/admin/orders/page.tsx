@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import {
   ShoppingBag,
   Eye,
-  Trash2,
+  Ban,
   RefreshCw,
   CheckCircle2,
   XCircle,
@@ -30,6 +30,7 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { toast } from "sonner";
 
 export default function AdminOrdersPage() {
@@ -37,12 +38,15 @@ export default function AdminOrdersPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const filtersRef = useRef({
     page: 1,
+    pageSize: 15,
     statusFilter: "ALL",
     search: "",
   });
@@ -50,10 +54,11 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     filtersRef.current = {
       page,
+      pageSize,
       statusFilter,
       search,
     };
-  }, [page, statusFilter, search]);
+  }, [page, pageSize, statusFilter, search]);
 
   // Reconciliation Dialog State
   const [reconcilingOrder, setReconcilingOrder] = useState<any>(null);
@@ -90,7 +95,7 @@ export default function AdminOrdersPage() {
       try {
         const params = new URLSearchParams({
           page: activeFilters.page.toString(),
-          limit: "15",
+          limit: activeFilters.pageSize.toString(),
           status: activeFilters.statusFilter,
         });
         if (activeFilters.search.trim()) {
@@ -102,6 +107,7 @@ export default function AdminOrdersPage() {
         if (res.ok) {
           setOrders(json.data?.items || []);
           setTotalPages(json.data?.totalPages || 1);
+          setTotal(json.data?.total || 0);
         }
       } catch {
         toast.error("Không thể tải danh sách đơn hàng");
@@ -112,7 +118,7 @@ export default function AdminOrdersPage() {
         setIsRefreshing(false);
       }
     },
-    []
+    [],
   );
 
   // Initial load
@@ -153,7 +159,11 @@ export default function AdminOrdersPage() {
       if (res.ok) {
         setOrderDetail(json.data?.order);
       } else {
-        toast.error(json.error?.message || "Không thể tải chi tiết đơn hàng");
+        toast.error(
+          json.message ||
+            json.error?.message ||
+            "Không thể tải chi tiết đơn hàng",
+        );
       }
     } catch {
       toast.error("Lỗi khi tải chi tiết đơn hàng");
@@ -172,9 +182,14 @@ export default function AdminOrdersPage() {
         method: "DELETE",
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || "Xóa đơn hàng thất bại");
+      if (!res.ok)
+        throw new Error(
+          json.message ||
+            json.error?.message ||
+            "Vô hiệu hóa đơn hàng thất bại",
+        );
 
-      toast.success(json.data?.message || "Đã xóa đơn hàng thành công!");
+      toast.success(json.message || "Đã vô hiệu hóa đơn hàng!");
       setDeletingOrder(null);
       fetchOrders({ silent: true });
     } catch (err: any) {
@@ -189,7 +204,9 @@ export default function AdminOrdersPage() {
     if (!reconcilingOrder) return;
 
     if (action === "FULFILL" && !credentialsInput.trim()) {
-      toast.error("Vui lòng nhập tài khoản bàn giao (mỗi dòng 1 tài khoản: user|pass)");
+      toast.error(
+        "Vui lòng nhập tài khoản bàn giao (mỗi dòng 1 tài khoản: user|pass)",
+      );
       return;
     }
 
@@ -197,23 +214,32 @@ export default function AdminOrdersPage() {
     try {
       const credentials =
         action === "FULFILL"
-          ? credentialsInput.split("\n").map((s) => s.trim()).filter(Boolean)
+          ? credentialsInput
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean)
           : undefined;
 
-      const res = await fetch(`/api/admin/orders/${reconcilingOrder.id}/reconcile`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          credentials,
-          note: noteInput || undefined,
-        }),
-      });
+      const res = await fetch(
+        `/api/admin/orders/${reconcilingOrder.id}/reconcile`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            credentials,
+            note: noteInput || undefined,
+          }),
+        },
+      );
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || "Đối soát thất bại");
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Đối soát thất bại",
+        );
 
-      toast.success(json.data?.message || "Xử lý đối soát thành công!");
+      toast.success(json.message || "Xử lý đối soát thành công!");
       setReconcilingOrder(null);
       setCredentialsInput("");
       setNoteInput("");
@@ -238,13 +264,18 @@ export default function AdminOrdersPage() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-black">Quản Lý Đơn Hàng & Đối Soát</h1>
             {isRefreshing && (
-              <Badge variant="outline" className="text-[10px] text-primary border-primary/30 bg-primary/5 animate-pulse gap-1 py-0.5 px-2">
-                <RefreshCw className="h-3 w-3 animate-spin" /> Đang cập nhật live...
+              <Badge
+                variant="outline"
+                className="text-[10px] text-primary border-primary/30 bg-primary/5 animate-pulse gap-1 py-0.5 px-2"
+              >
+                <RefreshCw className="h-3 w-3 animate-spin" /> Đang cập nhật
+                live...
               </Badge>
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Theo dõi tất cả đơn hàng, xem chi tiết tài khoản bàn giao, xóa đơn hoặc xử lý đối soát.
+            Theo dõi tất cả đơn hàng, xem chi tiết tài khoản bàn giao, vô hiệu
+            hóa đơn hoặc xử lý đối soát.
           </p>
         </div>
 
@@ -255,7 +286,9 @@ export default function AdminOrdersPage() {
           disabled={loading || isRefreshing}
           className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading || isRefreshing ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${loading || isRefreshing ? "animate-spin" : ""}`}
+          />
           Làm mới
         </Button>
       </div>
@@ -288,29 +321,33 @@ export default function AdminOrdersPage() {
 
         {/* Filter buttons */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {["ALL", "SUCCESS", "RECONCILIATION", "FAILED"].map((st) => (
-            <button
-              key={st}
-              onClick={() => {
-                setStatusFilter(st);
-                setPage(1);
-                fetchOrders({ filters: { page: 1, statusFilter: st } });
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === st
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-              }`}
-            >
-              {st === "ALL"
-                ? "Tất cả"
-                : st === "SUCCESS"
-                ? "Thành công"
-                : st === "RECONCILIATION"
-                ? "Cần đối soát"
-                : "Thất bại"}
-            </button>
-          ))}
+          {["ALL", "SUCCESS", "RECONCILIATION", "FAILED", "VOIDED"].map(
+            (st) => (
+              <button
+                key={st}
+                onClick={() => {
+                  setStatusFilter(st);
+                  setPage(1);
+                  fetchOrders({ filters: { page: 1, statusFilter: st } });
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  statusFilter === st
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-muted text-muted-foreground hover:bg-muted/80"
+                }`}
+              >
+                {st === "ALL"
+                  ? "Tất cả"
+                  : st === "SUCCESS"
+                    ? "Thành công"
+                    : st === "RECONCILIATION"
+                      ? "Cần đối soát"
+                      : st === "VOIDED"
+                        ? "Đã vô hiệu"
+                        : "Thất bại"}
+              </button>
+            ),
+          )}
         </div>
       </div>
 
@@ -343,10 +380,19 @@ export default function AdminOrdersPage() {
               </thead>
               <tbody className="divide-y">
                 {orders.map((o) => (
-                  <tr key={o.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-foreground">{o.orderCode}</td>
-                    <td className="py-3 px-4 text-muted-foreground">{o.customerEmail}</td>
-                    <td className="py-3 px-4 font-medium max-w-xs truncate">{o.productName}</td>
+                  <tr
+                    key={o.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="py-3 px-4 font-mono font-bold text-foreground">
+                      {o.orderCode}
+                    </td>
+                    <td className="py-3 px-4 text-muted-foreground">
+                      {o.customerEmail}
+                    </td>
+                    <td className="py-3 px-4 font-medium max-w-xs truncate">
+                      {o.productName}
+                    </td>
                     <td className="py-3 px-4 font-semibold">{o.quantity}</td>
                     <td className="py-3 px-4 font-bold">
                       {Number(o.totalAmount).toLocaleString("vi-VN")}đ
@@ -366,13 +412,15 @@ export default function AdminOrdersPage() {
                           o.status === "SUCCESS"
                             ? "default"
                             : o.status === "RECONCILIATION"
-                            ? "secondary"
-                            : "outline"
+                              ? "secondary"
+                              : "outline"
                         }
                         className={`text-[10px] ${
                           o.status === "RECONCILIATION"
                             ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold border-amber-500/30"
-                            : ""
+                            : o.status === "VOIDED"
+                              ? "text-muted-foreground line-through"
+                              : ""
                         }`}
                       >
                         {o.status}
@@ -406,16 +454,21 @@ export default function AdminOrdersPage() {
                           </Button>
                         )}
 
-                        {/* Delete Order Button */}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setDeletingOrder(o)}
-                          className="h-7 w-7 p-0 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                          title="Xóa đơn hàng"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {/* Void Order Button. Settled orders are receipts and the
+                            API refuses to void them, so the action is not offered. */}
+                        {!["SUCCESS", "PARTIALLY_FULFILLED", "VOIDED"].includes(
+                          o.status,
+                        ) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDeletingOrder(o)}
+                            className="h-7 w-7 p-0 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            title="Vô hiệu hóa đơn hàng (vẫn lưu chứng từ)"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -426,41 +479,23 @@ export default function AdminOrdersPage() {
         )}
 
         {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between p-3 border-t bg-muted/20 text-xs">
-            <span className="text-muted-foreground">
-              Trang {page} / {totalPages}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const newPage = Math.max(1, page - 1);
-                  setPage(newPage);
-                  fetchOrders({ filters: { page: newPage } });
-                }}
-                disabled={page <= 1}
-                className="h-7 text-xs cursor-pointer"
-              >
-                Trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const newPage = Math.min(totalPages, page + 1);
-                  setPage(newPage);
-                  fetchOrders({ filters: { page: newPage } });
-                }}
-                disabled={page >= totalPages}
-                className="h-7 text-xs cursor-pointer"
-              >
-                Sau
-              </Button>
-            </div>
-          </div>
-        )}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          loading={loading || isRefreshing}
+          itemLabel="đơn hàng"
+          onPageChange={(next) => {
+            setPage(next);
+            fetchOrders({ filters: { page: next } });
+          }}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+            fetchOrders({ filters: { page: 1, pageSize: size } });
+          }}
+        />
       </div>
 
       {/* Order View Detail Dialog */}
@@ -469,15 +504,23 @@ export default function AdminOrdersPage() {
           <DialogContent className="sm:max-w-4xl md:max-w-5xl lg:max-w-6xl w-[95vw] max-h-[92vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-base font-bold flex items-center justify-between">
-                <span>Chi tiết đơn hàng: {orderDetail?.orderCode || "..."}</span>
+                <span>
+                  Chi tiết đơn hàng: {orderDetail?.orderCode || "..."}
+                </span>
                 {orderDetail?.status && (
-                  <Badge variant={orderDetail.status === "SUCCESS" ? "default" : "outline"} className="text-xs">
+                  <Badge
+                    variant={
+                      orderDetail.status === "SUCCESS" ? "default" : "outline"
+                    }
+                    className="text-xs"
+                  >
                     {orderDetail.status}
                   </Badge>
                 )}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Xem toàn bộ thông tin đơn hàng, tài khoản bàn giao, dữ liệu nhà cung cấp và lịch sử chuyển trạng thái.
+                Xem toàn bộ thông tin đơn hàng, tài khoản bàn giao, dữ liệu nhà
+                cung cấp và lịch sử chuyển trạng thái.
               </DialogDescription>
             </DialogHeader>
 
@@ -486,41 +529,66 @@ export default function AdminOrdersPage() {
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
               </div>
             ) : !orderDetail ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">Không tìm thấy đơn hàng</div>
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                Không tìm thấy đơn hàng
+              </div>
             ) : (
               <div className="space-y-4 py-2 text-xs">
                 {/* Product & Financial Overview */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-xl border bg-muted/30 p-3">
-                    <span className="text-[10px] text-muted-foreground block">Sản phẩm</span>
-                    <span className="font-bold text-xs truncate block mt-0.5" title={orderDetail.product.name}>
+                    <span className="text-[10px] text-muted-foreground block">
+                      Sản phẩm
+                    </span>
+                    <span
+                      className="font-bold text-xs truncate block mt-0.5"
+                      title={orderDetail.product.name}
+                    >
                       {orderDetail.product.name}
                     </span>
-                    <span className="text-[10px] text-muted-foreground">Số lượng: x{orderDetail.quantity}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      Số lượng: x{orderDetail.quantity}
+                    </span>
                   </div>
 
                   <div className="rounded-xl border bg-muted/30 p-3">
-                    <span className="text-[10px] text-muted-foreground block">Tổng thanh toán</span>
+                    <span className="text-[10px] text-muted-foreground block">
+                      Tổng thanh toán
+                    </span>
                     <span className="font-black text-sm text-foreground block mt-0.5">
                       {Number(orderDetail.totalAmount).toLocaleString("vi-VN")}đ
                     </span>
-                    <span className="text-[10px] text-muted-foreground">Đơn giá: {Number(orderDetail.sellingPrice).toLocaleString("vi-VN")}đ</span>
-                  </div>
-
-                  <div className="rounded-xl border bg-muted/30 p-3">
-                    <span className="text-[10px] text-muted-foreground block">Giá nhập NCC</span>
-                    <span className="font-mono font-bold text-xs text-muted-foreground block mt-0.5">
-                      {Number(orderDetail.supplierCost).toLocaleString("vi-VN")}đ
+                    <span className="text-[10px] text-muted-foreground">
+                      Đơn giá:{" "}
+                      {Number(orderDetail.sellingPrice).toLocaleString("vi-VN")}
+                      đ
                     </span>
-                    <span className="text-[10px] text-muted-foreground">Tổng vốn: {Number(orderDetail.totalCost).toLocaleString("vi-VN")}đ</span>
                   </div>
 
                   <div className="rounded-xl border bg-muted/30 p-3">
-                    <span className="text-[10px] text-muted-foreground block">Lợi nhuận ròng</span>
+                    <span className="text-[10px] text-muted-foreground block">
+                      Giá nhập NCC
+                    </span>
+                    <span className="font-mono font-bold text-xs text-muted-foreground block mt-0.5">
+                      {Number(orderDetail.supplierCost).toLocaleString("vi-VN")}
+                      đ
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      Tổng vốn:{" "}
+                      {Number(orderDetail.totalCost).toLocaleString("vi-VN")}đ
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border bg-muted/30 p-3">
+                    <span className="text-[10px] text-muted-foreground block">
+                      Lợi nhuận ròng
+                    </span>
                     <span className="font-black text-sm text-emerald-600 block mt-0.5">
                       +{Number(orderDetail.profit).toLocaleString("vi-VN")}đ
                     </span>
-                    <span className="text-[10px] text-emerald-600 font-semibold">Giao dịch đã chốt</span>
+                    <span className="text-[10px] text-emerald-600 font-semibold">
+                      Giao dịch đã chốt
+                    </span>
                   </div>
                 </div>
 
@@ -532,13 +600,23 @@ export default function AdminOrdersPage() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div>
-                      <span className="text-muted-foreground">Khách hàng: </span>
-                      <strong className="text-foreground">{orderDetail.user?.fullName || "Chưa cập nhật"}</strong>
-                      <span className="block text-muted-foreground font-mono text-[11px] mt-0.5">{orderDetail.user?.email}</span>
+                      <span className="text-muted-foreground">
+                        Khách hàng:{" "}
+                      </span>
+                      <strong className="text-foreground">
+                        {orderDetail.user?.fullName || "Chưa cập nhật"}
+                      </strong>
+                      <span className="block text-muted-foreground font-mono text-[11px] mt-0.5">
+                        {orderDetail.user?.email}
+                      </span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground">Nhà cung cấp: </span>
-                      <strong className="text-primary">{orderDetail.supplierName}</strong>
+                      <span className="text-muted-foreground">
+                        Nhà cung cấp:{" "}
+                      </span>
+                      <strong className="text-primary">
+                        {orderDetail.supplierName}
+                      </strong>
                       {orderDetail.supplierTransId && (
                         <span className="block text-muted-foreground font-mono text-[11px] mt-0.5">
                           Mã giao dịch NCC: {orderDetail.supplierTransId}
@@ -554,9 +632,13 @@ export default function AdminOrdersPage() {
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                       <span className="font-bold text-sm text-foreground">
-                        Tài khoản / Dữ liệu đã bàn giao ({orderDetail.credentials?.length || 0})
+                        Tài khoản / Dữ liệu đã bàn giao (
+                        {orderDetail.credentials?.length || 0})
                       </span>
-                      <Badge variant="outline" className="text-[10px] bg-background">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] bg-background"
+                      >
                         Mã hóa an toàn
                       </Badge>
                     </div>
@@ -566,7 +648,9 @@ export default function AdminOrdersPage() {
                         size="sm"
                         onClick={() =>
                           copyToClipboard(
-                            orderDetail.credentials.map((c: any) => c.data).join("\n")
+                            orderDetail.credentials
+                              .map((c: any) => c.data)
+                              .join("\n"),
                           )
                         }
                         className="h-7 text-xs font-bold gap-1.5 text-primary border-primary/30 hover:bg-primary/10"
@@ -591,7 +675,10 @@ export default function AdminOrdersPage() {
                             className="rounded-xl bg-background border p-3.5 space-y-2.5 shadow-xs"
                           >
                             <div className="flex items-center justify-between">
-                              <Badge variant="secondary" className="font-mono text-[11px] font-bold">
+                              <Badge
+                                variant="secondary"
+                                className="font-mono text-[11px] font-bold"
+                              >
                                 Tài khoản #{c.position}
                               </Badge>
                               <Button
@@ -613,12 +700,12 @@ export default function AdminOrdersPage() {
                                     idx === 0
                                       ? "Tài khoản / UID"
                                       : idx === 1
-                                      ? "Mật khẩu"
-                                      : idx === 2
-                                      ? "2FA / Mã bảo mật"
-                                      : idx === 3
-                                      ? "Cookie / Session"
-                                      : `Trường #${idx + 1}`;
+                                        ? "Mật khẩu"
+                                        : idx === 2
+                                          ? "2FA / Mã bảo mật"
+                                          : idx === 3
+                                            ? "Cookie / Session"
+                                            : `Trường #${idx + 1}`;
                                   return (
                                     <div
                                       key={idx}
@@ -666,7 +753,8 @@ export default function AdminOrdersPage() {
                 </div>
 
                 {/* Reconciliation Note & Errors */}
-                {(orderDetail.reconciliationNote || orderDetail.errorDetails) && (
+                {(orderDetail.reconciliationNote ||
+                  orderDetail.errorDetails) && (
                   <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs space-y-1">
                     <span className="font-bold text-amber-700 dark:text-amber-400 block">
                       Ghi chú đối soát & Chi tiết lỗi:
@@ -687,12 +775,20 @@ export default function AdminOrdersPage() {
                 {/* Status Timeline */}
                 {orderDetail.statusHistories?.length > 0 && (
                   <div className="rounded-xl border p-3.5 space-y-2">
-                    <span className="font-bold text-xs block border-b pb-1.5">Lịch sử trạng thái đơn</span>
+                    <span className="font-bold text-xs block border-b pb-1.5">
+                      Lịch sử trạng thái đơn
+                    </span>
                     <div className="space-y-2 max-h-36 overflow-y-auto text-xs">
                       {orderDetail.statusHistories.map((h: any) => (
-                        <div key={h.id} className="flex items-center justify-between text-muted-foreground">
+                        <div
+                          key={h.id}
+                          className="flex items-center justify-between text-muted-foreground"
+                        >
                           <div>
-                            <Badge variant="outline" className="text-[10px] mr-2 font-mono">
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] mr-2 font-mono"
+                            >
                               {h.statusTo}
                             </Badge>
                             <span>{h.reason || "Cập nhật hệ thống"}</span>
@@ -709,7 +805,12 @@ export default function AdminOrdersPage() {
             )}
 
             <DialogFooter>
-              <Button variant="outline" size="sm" onClick={() => setViewingOrderId(null)} className="text-xs">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setViewingOrderId(null)}
+                className="text-xs"
+              >
                 Đóng
               </Button>
             </DialogFooter>
@@ -717,26 +818,39 @@ export default function AdminOrdersPage() {
         </Dialog>
       )}
 
-      {/* Delete Confirmation Dialog */}
+      {/* Void Confirmation Dialog */}
       {deletingOrder && (
         <Dialog open={true} onOpenChange={() => setDeletingOrder(null)}>
           <DialogContent className="sm:max-w-lg w-[90vw]">
             <DialogHeader>
               <DialogTitle className="text-base font-bold text-rose-600 flex items-center gap-2">
-                <Trash2 className="h-5 w-5" />
-                Xác nhận xóa đơn hàng: {deletingOrder.orderCode}
+                <Ban className="h-5 w-5" />
+                Vô hiệu hóa đơn hàng: {deletingOrder.orderCode}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Thao tác này sẽ xóa vĩnh viễn đơn hàng cùng các thông tin bàn giao và lịch sử liên quan khỏi hệ thống. Nếu đơn đang giữ tiền ví, số tiền sẽ được tự động giải phóng lại cho khách hàng.
+                Đơn hàng, tài khoản đã giao và toàn bộ lịch sử chuyển trạng thái
+                vẫn được lưu lại làm chứng từ. Nếu đơn còn giữ tiền của khách,
+                số tiền sẽ được hoàn về ví và tồn kho được trả lại.
               </DialogDescription>
             </DialogHeader>
 
             <div className="py-2 text-xs space-y-2">
               <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-rose-700 dark:text-rose-400">
-                <div>Khách hàng: <strong>{deletingOrder.customerEmail}</strong></div>
-                <div>Sản phẩm: <strong>{deletingOrder.productName}</strong></div>
-                <div>Tổng tiền: <strong>{Number(deletingOrder.totalAmount).toLocaleString("vi-VN")}đ</strong></div>
-                <div>Trạng thái hiện tại: <strong>{deletingOrder.status}</strong></div>
+                <div>
+                  Khách hàng: <strong>{deletingOrder.customerEmail}</strong>
+                </div>
+                <div>
+                  Sản phẩm: <strong>{deletingOrder.productName}</strong>
+                </div>
+                <div>
+                  Tổng tiền:{" "}
+                  <strong>
+                    {Number(deletingOrder.totalAmount).toLocaleString("vi-VN")}đ
+                  </strong>
+                </div>
+                <div>
+                  Trạng thái hiện tại: <strong>{deletingOrder.status}</strong>
+                </div>
               </div>
             </div>
 
@@ -757,8 +871,10 @@ export default function AdminOrdersPage() {
                 disabled={isDeleting}
                 className="text-xs font-bold"
               >
-                {isDeleting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-                Xác nhận Xóa đơn hàng
+                {isDeleting && (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                )}
+                Xác nhận vô hiệu hóa
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -775,15 +891,35 @@ export default function AdminOrdersPage() {
                 Đối soát đơn hàng: {reconcilingOrder.orderCode}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Đơn hàng này chưa nhận được phản hồi rõ ràng từ nhà cung cấp (timeout hoặc lỗi mạng). Tiền của khách hàng hiện vẫn đang được GIỮ (Reserved) trong ví.
+                Đơn hàng này chưa nhận được phản hồi rõ ràng từ nhà cung cấp
+                (timeout hoặc lỗi mạng). Tiền của khách hàng hiện vẫn đang được
+                GIỮ (Reserved) trong ví.
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-2 text-xs">
               <div className="rounded-xl bg-muted/50 p-3 border space-y-1">
-                <div>Khách hàng: <span className="font-semibold">{reconcilingOrder.customerEmail}</span></div>
-                <div>Sản phẩm: <span className="font-semibold">{reconcilingOrder.productName}</span></div>
-                <div>Tổng tiền đang giữ: <span className="font-black text-primary">{Number(reconcilingOrder.totalAmount).toLocaleString("vi-VN")}đ</span></div>
+                <div>
+                  Khách hàng:{" "}
+                  <span className="font-semibold">
+                    {reconcilingOrder.customerEmail}
+                  </span>
+                </div>
+                <div>
+                  Sản phẩm:{" "}
+                  <span className="font-semibold">
+                    {reconcilingOrder.productName}
+                  </span>
+                </div>
+                <div>
+                  Tổng tiền đang giữ:{" "}
+                  <span className="font-black text-primary">
+                    {Number(reconcilingOrder.totalAmount).toLocaleString(
+                      "vi-VN",
+                    )}
+                    đ
+                  </span>
+                </div>
                 {reconcilingOrder.reconciliationNote && (
                   <div className="text-amber-600 font-mono text-[11px] pt-1">
                     Lý do treo: {reconcilingOrder.reconciliationNote}
@@ -793,7 +929,8 @@ export default function AdminOrdersPage() {
 
               <div className="space-y-1.5">
                 <label className="font-semibold">
-                  Tài khoản bàn giao (Nếu kiểm tra thấy nhà cung cấp đã trừ tiền & trả tài khoản):
+                  Tài khoản bàn giao (Nếu kiểm tra thấy nhà cung cấp đã trừ tiền
+                  & trả tài khoản):
                 </label>
                 <Textarea
                   rows={3}
@@ -802,7 +939,9 @@ export default function AdminOrdersPage() {
                   placeholder="user1|pass1&#10;user2|pass2"
                   className="font-mono text-xs"
                 />
-                <span className="text-[10px] text-muted-foreground">Mỗi dòng 1 tài khoản. Định dạng: username|password</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Mỗi dòng 1 tài khoản. Định dạng: username|password
+                </span>
               </div>
 
               <div className="space-y-1.5">

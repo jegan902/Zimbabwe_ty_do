@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
     remotePatterns: [],
   },
 
+  // The catalog is the home page now; keep old /products bookmarks working.
+  // Detail pages (/products/[slug]) are untouched by this exact-path redirect.
+  async redirects() {
+    return [{ source: "/products", destination: "/", permanent: true }];
+  },
+
   async headers() {
     return [
       {
@@ -26,13 +32,13 @@ const nextConfig: NextConfig = {
           { key: "X-DNS-Prefetch-Control", value: "off" },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+            value:
+              "camera=(), microphone=(), geolocation=(), interest-cohort=()",
           },
         ],
       },
     ];
   },
-
 };
 
 export default nextConfig;

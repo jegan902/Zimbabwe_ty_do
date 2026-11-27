@@ -42,6 +42,10 @@ import {
   DEFAULT_PRODUCT_IMAGE,
   getProductImageUrl,
 } from "@/lib/utils/product-image";
+import {
+  ImportStockDialog,
+  type CategoryOption,
+} from "../stock/import-stock-dialog";
 
 interface ProductItem {
   id: string;
@@ -191,10 +195,13 @@ export default function AdminProductsPage() {
   const [editProfitValue, setEditProfitValue] = useState("10");
   const [editManualSellingPrice, setEditManualSellingPrice] = useState("");
 
-  // Modal: Add / Edit Full Product
+  // Modal: edit an existing product's details
   const [editModalProduct, setEditModalProduct] =
     useState<Partial<ProductItem> | null>(null);
-  const [isCreatingNew, setIsCreatingNew] = useState(false);
+
+  // Creating a product goes through the warehouse wizard, which creates the
+  // SKU and imports its first accounts in a single flow.
+  const [stockImportOpen, setStockImportOpen] = useState(false);
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -521,19 +528,13 @@ export default function AdminProductsPage() {
     }
   };
 
-  // Save Full Product (Create or Edit)
+  // Save edited product details
   const handleSaveFullProduct = async () => {
     if (!editModalProduct) return;
     setActionLoading("save-full");
     try {
-      const isCreate = isCreatingNew;
-      const url = isCreate
-        ? "/api/admin/products"
-        : `/api/admin/products/${editModalProduct.id}`;
-      const method = isCreate ? "POST" : "PUT";
-
-      const res = await fetch(url, {
-        method,
+      const res = await fetch(`/api/admin/products/${editModalProduct.id}`, {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editModalProduct),
       });
@@ -542,12 +543,9 @@ export default function AdminProductsPage() {
         throw new Error(
           json.message || json.error?.message || "Lưu sản phẩm thất bại",
         );
-      toast.success(
-        isCreate
-          ? "Tạo sản phẩm mới thành công!"
-          : "Đã cập nhật chi tiết sản phẩm!",
-      );
+
       setEditModalProduct(null);
+      toast.success("Đã cập nhật chi tiết sản phẩm!");
       fetchProducts({ silent: true });
     } catch (err: any) {
       toast.error(err.message);
@@ -631,24 +629,10 @@ export default function AdminProductsPage() {
           </Link>
           <Button
             size="sm"
-            onClick={() => {
-              setIsCreatingNew(true);
-              setEditModalProduct({
-                name: "",
-                description: "",
-                supplierCost: "0",
-                sellingPrice: "0",
-                profitType: "PERCENTAGE",
-                profitValue: "10",
-                pricingMode: "AUTO",
-                status: "ACTIVE",
-                isFeatured: false,
-                isHidden: false,
-              });
-            }}
+            onClick={() => setStockImportOpen(true)}
             className="font-bold text-xs gap-1.5 shadow-sm"
           >
-            <Plus className="h-4 w-4" /> Thêm sản phẩm thủ công
+            <Plus className="h-4 w-4" /> Thêm sản phẩm mới
           </Button>
         </div>
       </div>
@@ -1266,10 +1250,7 @@ export default function AdminProductsPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              setIsCreatingNew(false);
-                              setEditModalProduct({ ...p });
-                            }}
+                            onClick={() => setEditModalProduct({ ...p })}
                             className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             title="Chỉnh sửa thông tin chi tiết"
                           >
@@ -1499,16 +1480,14 @@ export default function AdminProductsPage() {
         </Dialog>
       )}
 
-      {/* Modal 2: Add or Edit Full Product */}
+      {/* Modal 2: Edit Full Product */}
       {editModalProduct && (
         <Dialog open={true} onOpenChange={() => setEditModalProduct(null)}>
           <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-base font-bold flex items-center gap-2">
                 <Package className="h-5 w-5 text-primary" />
-                {isCreatingNew
-                  ? "Thêm Sản Phẩm Mới"
-                  : "Chỉnh Sửa Chi Tiết Sản Phẩm"}
+                Chỉnh Sửa Chi Tiết Sản Phẩm
               </DialogTitle>
               <DialogDescription className="text-xs">
                 Cập nhật thông tin hiển thị, danh mục và cấu hình bán hàng cho
@@ -1704,7 +1683,7 @@ export default function AdminProductsPage() {
                 {actionLoading === "save-full" && (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
-                {isCreatingNew ? "Tạo sản phẩm" : "Lưu thay đổi"}
+                Lưu thay đổi
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1878,6 +1857,30 @@ export default function AdminProductsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal 3: Create a product through the warehouse wizard */}
+      <ImportStockDialog
+        open={stockImportOpen}
+        onOpenChange={(next) => {
+          setStockImportOpen(next);
+          // The wizard can create a category/product mid-flow, so pull a fresh
+          // list whenever it closes — even if the file step was skipped.
+          if (!next) fetchProducts({ silent: true });
+        }}
+        categories={categories as CategoryOption[]}
+        onCategoryCreated={(category) => {
+          setCategories((current) => [...current, category]);
+          fetchProducts({ silent: true });
+        }}
+        onImported={(result, product) => {
+          if (result.imported > 0) {
+            toast.success(
+              `Đã nhập ${result.imported.toLocaleString("vi-VN")} tài khoản cho "${product.name}"`,
+            );
+          }
+          fetchProducts({ silent: true });
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useTransition } from "react";
+import {
+  Suspense,
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+  useTransition,
+} from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Package,
   Search,
@@ -126,7 +134,12 @@ function FilterSelect({
   );
 }
 
-export default function AdminProductsPage() {
+function AdminProductsPageContent() {
+  // `?categoryId=` comes from the category manager so "x sản phẩm" lands on the
+  // filtered list. Reading it here (inside Suspense) keeps SSR and hydration in
+  // sync instead of setting state from an effect after mount.
+  const searchParams = useSearchParams();
+
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -143,7 +156,9 @@ export default function AdminProductsPage() {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState(
+    searchParams.get("categoryId") ?? "",
+  );
   const [selectedSupplier, setSelectedSupplier] = useState("ALL");
   const [selectedStatus, setSelectedStatus] = useState("ALL");
   const [selectedPricingMode, setSelectedPricingMode] = useState("ALL");
@@ -1882,5 +1897,23 @@ export default function AdminProductsPage() {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * `useSearchParams` needs a Suspense boundary so the route can still be
+ * prerendered; the shell shows the same spinner the table uses while loading.
+ */
+export default function AdminProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-20 flex items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <AdminProductsPageContent />
+    </Suspense>
   );
 }

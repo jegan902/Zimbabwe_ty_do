@@ -4,7 +4,7 @@ import { requireApiAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/utils/db";
 import { createdResponse, successResponse } from "@/lib/utils/response";
 import { apiRoute } from "@/lib/utils/route";
-import { ConflictError, ValidationError } from "@/lib/utils/errors";
+import { ValidationError } from "@/lib/utils/errors";
 import { invalidateProductCache } from "@/lib/cache/cache";
 import { slugify } from "@/lib/utils/slug";
 
@@ -22,7 +22,9 @@ export const GET = apiRoute(async (request: NextRequest) => {
       image: true,
       sortOrder: true,
       status: true,
-      _count: { select: { products: true } },
+      createdAt: true,
+      updatedAt: true,
+      _count: { select: { products: true, supplierProducts: true } },
     },
   });
 

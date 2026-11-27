@@ -42,7 +42,8 @@ Hoặc double-click `scripts/setup-local-db.command`.
 
 | Lệnh                           | Việc                                                                                                                                                         |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run db:migrate`           | Áp migration Prisma                                                                                                                                          |
+| `npm run db:migrate`           | Áp migration Prisma rồi kiểm tra `schema.prisma` không lệch DB (`db:check` tự chạy sau)                                                                      |
+| `npm run db:check`             | Chỉ kiểm tra lệch schema (`prisma migrate diff --exit-code`), fail nếu ai đó sửa model mà quên migration                                                    |
 | `npm run db:seed`              | Upsert supplier từ `.env` + sync catalog lần đầu                                                                                                             |
 | `npm run db:sync`              | Đồng bộ lại mọi supplier ACTIVE                                                                                                                              |
 | `npm run db:setup`             | migrate + seed                                                                                                                                               |

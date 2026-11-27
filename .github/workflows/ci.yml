@@ -68,7 +68,10 @@ jobs:
 
       # Chạy migration trên DB rỗng: đảm bảo prisma/migrations áp dụng được
       # từ đầu (bao gồm cả migration viết tay cho apiKeyHash/apiKeyEnc).
-      - name: Apply migrations
+      # `db:migrate` kết thúc bằng `db:check` (prisma migrate diff --exit-code):
+      # nếu ai đó sửa prisma/schema.prisma mà quên tạo migration thì job FAIL ở
+      # đây, thay vì để lọt ra production dưới dạng P2022 "column does not exist".
+      - name: Apply migrations + schema drift check
         run: npm run db:migrate
 
       - name: Type-check

@@ -57,8 +57,9 @@ Các biến **tối thiểu** phải điền để chạy được:
 
 ```dotenv
 # Khớp với docker-compose.yml (user/mật khẩu mặc định của môi trường dev)
-DATABASE_URL="postgresql://marketplace:marketplace_dev_password@localhost:5432/marketplace?schema=public"
-REDIS_URL="redis://localhost:6379"
+# DÙNG 127.0.0.1, KHÔNG dùng localhost — xem giải thích ngay bên dưới.
+DATABASE_URL="postgresql://marketplace:marketplace_dev_password@127.0.0.1:5432/marketplace?schema=public"
+REDIS_URL="redis://127.0.0.1:6379"
 
 # Sinh bằng: openssl rand -base64 48   (tối thiểu 32 ký tự)
 SESSION_SECRET="<chuỗi-ngẫu-nhiên>"
@@ -75,6 +76,12 @@ ADMIN_PASSWORD="<mật-khẩu-tự-đặt>"
 SUPPLIER_SHOPFB2027_BASE_URL="https://quangvinhmedia.store/api"
 SUPPLIER_SHOPFB2027_API_KEY="<api-key-nhà-cung-cấp>"
 ```
+
+> **Vì sao phải dùng `127.0.0.1` thay vì `localhost`**
+> `docker-compose.yml` chỉ publish cổng ra loopback **IPv4** (`127.0.0.1:5432`, `127.0.0.1:6379`).
+> Trên macOS (và nhiều máy Linux), `localhost` resolve ra **cả `::1` (IPv6) và `127.0.0.1`**, và Node có thể
+> thử `::1` trước. Khi đó Prisma báo `P1001: Can't reach database server at localhost:5432` **dù container
+> vẫn healthy** (`docker compose ps` vẫn xanh). Ghi thẳng `127.0.0.1` là hết hẳn lỗi này.
 
 > **Lưu ý quan trọng về seed**
 > `prisma/seed.ts` đọc cặp biến **`SUPPLIER_SHOPFB2027_*`** (không phải `SUPPLIER_QUANGVINH_*`) và
@@ -95,20 +102,23 @@ Các biến tùy chọn nên biết (chi tiết trong `.env.example`):
 ## 4. Khởi động Postgres + Redis
 
 ```bash
-docker compose up -d
+docker compose up -d --wait          # --wait: chờ healthcheck xong mới trả về
 docker compose ps
 docker compose exec postgres pg_isready -U marketplace
 ```
 
 Cả `postgres` và `redis` phải ở trạng thái `healthy`. Hai cổng chỉ publish ra `127.0.0.1` (đúng thiết kế),
-tức là máy khác trong LAN không kết nối được.
+tức là máy khác trong LAN không kết nối được — nên `DATABASE_URL` / `REDIS_URL` phải dùng `127.0.0.1`.
+
+> Đừng chạy migrate ngay sau `docker compose up -d` (không có `--wait`): container vừa start nhưng Postgres
+> chưa nhận connection sẽ gây `P1001`. Nếu nghi ngờ, kiểm tra nhanh: `nc -vz 127.0.0.1 5432`.
 
 ---
 
 ## 5. Migrate + seed dữ liệu
 
 ```bash
-npm run db:setup     # = prisma migrate deploy + seed
+npm run db:setup     # = prisma migrate deploy + kiểm tra lệch schema + seed
 ```
 
 Seed sẽ:
@@ -166,7 +176,8 @@ npm run lint
 | ------------------------------------------------- | ---------------------------------------------------------- |
 | `npm run dev`                                     | Dev server + worker đồng bộ chạy nền                       |
 | `npm run build` / `npm start`                     | Build và chạy production local                             |
-| `npm run db:migrate`                              | Áp migration có sẵn (`prisma migrate deploy`)              |
+| `npm run db:migrate`                              | Áp migration có sẵn rồi **kiểm tra schema không lệch DB**   |
+| `npm run db:check`                                | Chỉ kiểm tra lệch schema (fail nếu `schema.prisma` ≠ DB)    |
 | `npm run db:seed`                                 | Seed supplier + admin + sync catalog lần đầu               |
 | `npm run db:setup`                                | `db:migrate` + `db:seed`                                   |
 | `npm run db:sync`                                 | Đồng bộ lại catalog của mọi supplier `ACTIVE`              |
@@ -185,13 +196,25 @@ npx prisma generate
 
 Lưu ý: `npm run db:migrate` chỉ **deploy** migration đã có, không tạo migration mới.
 
+> **Bắt buộc: sửa `model` là phải tạo migration.** Nếu chỉ sửa `prisma/schema.prisma` rồi chạy
+> `prisma generate`, client sẽ biết field mới còn DB thì không có cột đó ⇒ mọi query của model đó chết với
+> `P2022: The column <Model>.<field> does not exist in the current database`.
+> Để chặn từ gốc:
+>
+> - `npm run db:migrate` và `npm run db:setup` kết thúc bằng `npm run db:check`
+>   (`prisma migrate diff --exit-code`): lệch schema là **fail ngay** kèm câu SQL chênh lệch.
+> - CI chạy đúng chuỗi này trong job `verify`, nên PR quên migration sẽ **đỏ** trước khi merge.
+> - Không dùng `prisma db push` cho dự án này (bỏ qua lịch sử migration rồi gây lệch về sau).
+
 ---
 
 ## 9. Sự cố thường gặp
 
 | Hiện tượng                                                                 | Nguyên nhân / Cách xử lý                                                                                                                                                                           |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Can't reach database server at localhost:5432`                            | Docker chưa chạy: `docker compose up -d` rồi đợi `healthy`.                                                                                                                                        |
+| `Can't reach database server at localhost:5432` (P1001)                     | (1) Container chưa sẵn sàng: `docker compose up -d --wait`, kiểm tra `docker compose ps` phải `healthy`, `nc -vz 127.0.0.1 5432`. (2) Vẫn lỗi khi container đã `healthy`: `DATABASE_URL` đang dùng `localhost` ⇒ Node thử IPv6 `::1` (compose chỉ bind IPv4) — đổi sang `127.0.0.1` rồi restart `npm run dev`. |
+| `P2022: The column ... does not exist in the current database`             | `schema.prisma` lệch DB (sửa model mà quên tạo migration). Chạy `npm run db:check` để xem SQL chênh lệch, tạo migration bằng `npx prisma migrate dev --name <ten>`, rồi `npx prisma generate` + restart dev. Riêng bảng `User` đã được đối soát ở migration `20261127093000_user_api_key_ip_whitelist` (`apiKey`, `ipWhitelist`). |
+| `npm run db:migrate` / CI fail ở bước kiểm tra lệch schema                 | Có field/index trong `schema.prisma` chưa được migrate. Tạo migration rồi commit cả thư mục `prisma/migrations/...` — đừng chỉ commit `schema.prisma`. |
 | `password authentication failed for user "marketplace"`                    | `DATABASE_URL` không khớp mật khẩu trong `docker-compose.yml` (`marketplace_dev_password`).                                                                                                        |
 | Seed báo `Missing SUPPLIER_QUANGVINH_API_KEY`                              | Thực ra thiếu **`SUPPLIER_SHOPFB2027_API_KEY`**; điền vào `.env` rồi chạy lại `npm run db:seed`.                                                                                                   |
 | Catalog trống dù seed xong                                                 | Lần sync đầu lỗi mạng/key: sửa rồi chạy `npm run db:sync`, hoặc vào `/admin/sync`.                                                                                                                 |
@@ -236,8 +259,8 @@ src/proxy.ts       header bảo mật + chặn /admin khi chưa có session
 git clone <repo-url> && cd Zimbabwe_ty_do
 npm install
 cp .env.example .env
-# sửa .env: DATABASE_URL, SESSION_SECRET, ENCRYPTION_KEY, ADMIN_PASSWORD, SUPPLIER_SHOPFB2027_API_KEY
-docker compose up -d
+# sửa .env: DATABASE_URL (dùng 127.0.0.1), SESSION_SECRET, ENCRYPTION_KEY, ADMIN_PASSWORD, SUPPLIER_SHOPFB2027_API_KEY
+docker compose up -d --wait
 npm run db:setup
 npm run dev
 # mở http://localhost:3000 và http://localhost:3000/admin

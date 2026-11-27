@@ -177,7 +177,9 @@ cũng làm health check fail.
    log_min_duration_statement = 500ms
    ```
 
-4. **Áp migration** mỗi lần deploy: `npm run db:migrate` (= `prisma migrate deploy`).
+4. **Áp migration** mỗi lần deploy: `npm run db:migrate` (= `prisma migrate deploy` + `db:check`).
+   - Bước `db:check` (`prisma migrate diff --exit-code`) **fail deploy** nếu `schema.prisma` có field/index
+     chưa được migrate — nhờ vậy không bao giờ lọt lỗi `P2022: column does not exist` ra production.
    - **Không** dùng `prisma migrate dev` trên production.
    - Migration tạo index trên bảng lớn nên chạy `CREATE INDEX CONCURRENTLY` bằng tay, sau đó
      `prisma migrate resolve --applied <tên_migration>`.
@@ -389,6 +391,7 @@ Checklist thủ công:
 | `PrismaClientInitializationError` / 503 `DATABASE_UNAVAILABLE` | `DATABASE_URL` sai, DB chưa lên, user thiếu quyền                           | Kết nối thử bằng đúng user đó                         |
 | SSE tự ngắt sau ~60s                                           | Proxy buffer/timeout                                                        | Bật `proxy_buffering off`, `proxy_read_timeout 3600s` |
 | Build xong vào web lỗi 500 hàng loạt                           | Quên `npm run db:migrate`                                                   | Chạy migration rồi restart                            |
+| `P2022: The column ... does not exist`                     | Bản deploy có `schema.prisma` mới nhưng thiếu migration                     | Viết migration + `npm run db:migrate`, đừng `db push` |
 | Upload kho tài khoản trả **413**                               | `client_max_body_size` của proxy nhỏ hơn 5MB                                | Đặt ≥ `6m` (mục 5)                                    |
 
 ---

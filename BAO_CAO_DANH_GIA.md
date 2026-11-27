@@ -212,3 +212,64 @@ Chỉ có 5 file test đơn vị (money, parse, purchase-result, register, totp)
 ## 7. Kết luận ngắn
 
 Nền tảng kỹ thuật tốt hơn mức trung bình: tách lớp service rõ ràng, tiền dùng `Decimal`, ví có row lock, có audit, có health check, CI đầy đủ. Vấn đề lớn nhất **không phải** là thiếu tính năng mà là **tính nguyên tử của luồng tiền** (nạp tiền và mua hàng đều có khe hở giữa các bước ghi DB) và **thiếu cơ chế tự phục hồi** cho các trạng thái kẹt. Sửa xong 5 mục P0 là hệ thống đủ an toàn để chạy tiền thật ở quy mô nhỏ.
+
+---
+
+# Phụ lục — Rà soát lại ngày 25/11/2026
+
+Lần rà soát này đọc lại toàn bộ luồng tiền, bảo mật, vận hành và **chạy thử thật**
+(typecheck, lint, 124 unit test, production build, dev server + bắn tải song song).
+
+## A. Trạng thái các lỗi P0/P1 của báo cáo 20/11
+
+| Mục | Nội dung | Trạng thái |
+|---|---|---|
+| P0-1 | Nạp tiền không nguyên tử | Đã sửa — `processPaymentWebhook` gộp CAS `VERIFIED` + `creditWalletTx` trong 1 transaction; có sweep `creditUncreditedDeposits()` |
+| P0-2 | Checkout không idempotent | Đã sửa — `Order.idempotencyKey @unique` + token theo phiên modal; tạo đơn + giữ tiền + trừ kho trong 1 transaction |
+| P0-3 | Trả credential trước khi chốt tiền | Đã sửa — capture + ghi credential + đổi trạng thái cùng transaction; lỗi chốt → `RECONCILIATION` + cảnh báo |
+| P0-4 | Tồn kho không trừ | Đã sửa — `consumeStock` UPDATE có điều kiện `stock >= n`, `restoreStock` khi FAILED |
+| P0-5 | Không xử lý đơn kẹt | Đã sửa — `reconciliation.service.ts` (cảnh báo đơn kẹt, bù tiền nạp, lock Redis không nhả) |
+| P1 | Thiếu sổ cái nhà cung cấp | Đã sửa — `SupplierTransaction` + `SupplierBalanceLog`, bỏ qua adapter nội bộ |
+| P1 | Xoá cứng đơn hàng | Đã sửa — chuyển `VOIDED`, từ chối đơn `SUCCESS`, chỉ hoàn kho khi reservation còn `RESERVED` |
+| P1 | Thiếu lịch sử trạng thái | Đã sửa — dùng `recordOrderStatus` ở mọi nơi |
+
+## B. Việc đã bổ sung trong lần này
+
+1. **Connection pool + timeout tường minh** (`src/lib/utils/db.ts`): `DATABASE_POOL_MAX`,
+   `DATABASE_POOL_CONNECT_TIMEOUT_MS`, `DATABASE_POOL_IDLE_TIMEOUT_MS`; client neo vào
+   `globalThis` ở **mọi** môi trường (trước đây chỉ dev → production có thể mở nhiều pool).
+2. **Timeout transaction**: `TX_OPTIONS = { maxWait: 10s, timeout: 15s }` cho checkout, chốt tiền,
+   hoàn tiền khi FAILED và nhánh `RECONCILIATION` (mặc định cũ 2s/5s dễ chết khi đông).
+3. **Map lỗi hạ tầng thành 503** (`src/lib/utils/route.ts`): `P2024/P2028/P2034` → `DATABASE_BUSY`,
+   `P1000/P1001/P1002/P1008/P1017` + `PrismaClientInitializationError` → `DATABASE_UNAVAILABLE`.
+   Trước đây các lỗi này rơi vào nhánh 500 chung nên client tưởng lỗi logic.
+4. **Rate limit tạo ý định nạp tiền**: 10/phút/user (trước đây không giới hạn → tạo rác DB).
+5. **Rate limit mềm cho chi tiết sản phẩm**: 120/phút/IP (trước đây không có).
+6. **Giới hạn SSE theo env**: `SSE_MAX_STREAMS_PER_USER` (3), `SSE_MAX_STREAMS_PER_IP` (25, nâng từ 10
+   vì khách dùng chung IP NAT).
+7. **9 composite index** cho các truy vấn nóng (`Order(status,updatedAt)`, `Order(userId,createdAt)`,
+   `PaymentTransaction(status,expiresAt|verifiedAt)`, `WalletTransaction(walletId,createdAt)` +
+   `(referenceId,transactionType)`, `Product(status,sortOrder|categoryId)`,
+   `PaymentWebhook(processed,createdAt)`) — migration `20261125160000_composite_indexes_hot_paths`.
+8. **Trang chủ = catalog** (`/`), `/products` redirect 308; danh mục/chi tiết vẫn giữ.
+
+## C. Kết quả đo khi nhiều người dùng cùng lúc
+
+- 120 request đồng thời (25 song song) vào `GET /api/products`: **119 × 200, 1 × 429**, không có 5xx,
+  không request nào treo; log DB không có `P20xx`/timeout.
+- `tsc --noEmit`: 0 lỗi. `eslint`: 0 error (203 warning cũ). `vitest`: 124/124. `next build`: thành công.
+- Smoke: `/` 200, `/products` 308 → `/`, `/products/[slug]` 200, `/api/health` 200.
+
+## D. Việc còn lại (nên làm tiếp, chưa làm)
+
+1. **Tìm kiếm ILIKE chưa có index trigram** → bật `pg_trgm` + `GIN (name gin_trgm_ops)` khi catalog > vài nghìn SKU.
+2. **Cache danh sách sản phẩm** (hiện chỉ cache category + chi tiết 60s) → cache trang 1 vài chục giây.
+3. **Đa instance**: `realtimeBus` và bộ đếm SSE nằm trong RAM từng process → cần Redis pub/sub trước khi scale ngang.
+4. **Sync NCC N+1**: mỗi sản phẩm một lần upsert; nên theo lô khi catalog lớn.
+5. **CSP còn `unsafe-inline`**: chuyển sang nonce khi rảnh.
+6. **Xác thực email + tuổi thọ phiên tuyệt đối**: hiện chỉ trượt hạn, chưa có mốc cứng.
+7. **`npm audit`**: 3 high trong `effect` (chỉ dùng bởi `@prisma/config`, công cụ CLI, không nằm trong bundle
+   runtime) — chấp nhận rủi ro, theo dõi bản Prisma 7.x tiếp theo.
+8. **`refundOrder` chưa dùng + chưa có idempotency key** → bổ sung trước khi mở hoàn tiền trên UI.
+9. **Drift migration**: `prisma migrate dev` báo DB lệch lịch sử (cột `username/avatar/phone` của `User`).
+   Không ảnh hưởng chạy thật nhưng nên chuẩn hoá baseline migration trước khi lên production mới.

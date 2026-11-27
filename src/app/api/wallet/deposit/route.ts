@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth/guards";
 import { createDepositIntent } from "@/lib/services/payment.service";
+import { consumeRateLimit } from "@/lib/security/rate-limit";
 import { successResponse } from "@/lib/utils/response";
 import { apiRoute } from "@/lib/utils/route";
 import { NotFoundError, ValidationError } from "@/lib/utils/errors";
@@ -8,6 +9,11 @@ import { prisma } from "@/lib/utils/db";
 
 export const POST = apiRoute(async (request: NextRequest) => {
   const user = await requireApiUser(request);
+
+  // Each call writes a PaymentTransaction row. Without a ceiling a loop over this
+  // endpoint is a free way to bloat the table (and the admin deposit list) even
+  // though no money moves.
+  await consumeRateLimit("wallet-deposit", user.id, 10, 60);
 
   let body: unknown;
   try {

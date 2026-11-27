@@ -275,62 +275,65 @@ export async function processPaymentWebhook(
   //
   // Both state changes are conditional updates, which serve as compare-and-set:
   // two webhooks (or a duplicate with a different provider id) can only win once.
-  const settlement = await prisma.$transaction(async (tx) => {
-    const claimedWebhook = await tx.paymentWebhook.updateMany({
-      where: { gatewayName, webhookId, processed: false },
-      data: { processed: true, processedAt: new Date(), status: "PROCESSED" },
-    });
-    if (claimedWebhook.count === 0) {
-      return {
-        credited: false as const,
-        reason: "Webhook đã được xử lý trước đó",
-      };
-    }
-
-    const verifiedDeposit = await tx.paymentTransaction.updateMany({
-      where: { id: paymentTxn.id, status: { not: "VERIFIED" } },
-      data: {
-        status: "VERIFIED",
-        receivedAmount: d(transferAmount).toFixed(2),
-        paidAt: new Date(),
-        verifiedAt: new Date(),
-        gatewayTxnId: webhookId,
-        gatewayResponse: JSON.stringify(payload),
-      },
-    });
-
-    if (verifiedDeposit.count === 0) {
-      await tx.paymentWebhook.update({
-        where: { gatewayName_webhookId: { gatewayName, webhookId } },
-        data: { status: "ALREADY_VERIFIED" },
+  const settlement = await prisma.$transaction(
+    async (tx) => {
+      const claimedWebhook = await tx.paymentWebhook.updateMany({
+        where: { gatewayName, webhookId, processed: false },
+        data: { processed: true, processedAt: new Date(), status: "PROCESSED" },
       });
-      return {
-        credited: false as const,
-        reason: "Giao dịch đã được xác nhận trước đó",
-      };
-    }
+      if (claimedWebhook.count === 0) {
+        return {
+          credited: false as const,
+          reason: "Webhook đã được xử lý trước đó",
+        };
+      }
 
-    const wallet = await creditWalletTx(tx, {
-      userId: paymentTxn.userId,
-      amount: d(transferAmount),
-      transactionType: "DEPOSIT",
-      referenceId: paymentTxn.id,
-      idempotencyKey: depositIdempotencyKey(paymentTxn.id),
-      description: `Nạp tiền qua VietQR (${paymentCode})`,
-    });
-
-    if (mismatchNote) {
-      await tx.paymentWebhook.update({
-        where: { gatewayName_webhookId: { gatewayName, webhookId } },
-        data: { status: "PROCESSED_AMOUNT_MISMATCH", error: mismatchNote },
+      const verifiedDeposit = await tx.paymentTransaction.updateMany({
+        where: { id: paymentTxn.id, status: { not: "VERIFIED" } },
+        data: {
+          status: "VERIFIED",
+          receivedAmount: d(transferAmount).toFixed(2),
+          paidAt: new Date(),
+          verifiedAt: new Date(),
+          gatewayTxnId: webhookId,
+          gatewayResponse: JSON.stringify(payload),
+        },
       });
-    }
 
-    return {
-      credited: true as const,
-      availableBalance: wallet.availableBalance,
-    };
-  });
+      if (verifiedDeposit.count === 0) {
+        await tx.paymentWebhook.update({
+          where: { gatewayName_webhookId: { gatewayName, webhookId } },
+          data: { status: "ALREADY_VERIFIED" },
+        });
+        return {
+          credited: false as const,
+          reason: "Giao dịch đã được xác nhận trước đó",
+        };
+      }
+
+      const wallet = await creditWalletTx(tx, {
+        userId: paymentTxn.userId,
+        amount: d(transferAmount),
+        transactionType: "DEPOSIT",
+        referenceId: paymentTxn.id,
+        idempotencyKey: depositIdempotencyKey(paymentTxn.id),
+        description: `Nạp tiền qua VietQR (${paymentCode})`,
+      });
+
+      if (mismatchNote) {
+        await tx.paymentWebhook.update({
+          where: { gatewayName_webhookId: { gatewayName, webhookId } },
+          data: { status: "PROCESSED_AMOUNT_MISMATCH", error: mismatchNote },
+        });
+      }
+
+      return {
+        credited: true as const,
+        availableBalance: wallet.availableBalance,
+      };
+    },
+    { maxWait: 10_000, timeout: 15_000 },
+  );
 
   if (!settlement.credited) {
     logger.info(

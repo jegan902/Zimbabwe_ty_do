@@ -7,8 +7,18 @@ import { getClientIp } from "@/lib/utils/request";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const MAX_STREAMS_PER_USER = 3;
-const MAX_STREAMS_PER_IP = 10;
+function positiveEnv(name: string, fallback: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Per-client stream caps. The IP budget is intentionally larger than the user one:
+ * an office, a campus or a mobile carrier NAT puts many visitors behind one
+ * address, and refusing them all would look like the shop is down.
+ */
+const MAX_STREAMS_PER_USER = positiveEnv("SSE_MAX_STREAMS_PER_USER", 3);
+const MAX_STREAMS_PER_IP = positiveEnv("SSE_MAX_STREAMS_PER_IP", 25);
 
 /**
  * In-process stream counter. Edge/WAF limits still own global abuse control; this keeps a

@@ -12,7 +12,7 @@ import {
 } from "@/lib/utils/catalog-guard";
 import { sendAdminAlert } from "@/lib/services/notification.service";
 import { refreshSupplierBalance } from "@/lib/services/supplier-balance.service";
-import { ProductStatus } from "@prisma/client";
+import { ProductStatus, Prisma } from "@prisma/client";
 import { scheduleNextSync } from "@/lib/jobs/sync-settings";
 
 // In-memory sync lock map to prevent concurrent sync executions per supplier
@@ -82,6 +82,20 @@ export async function syncSupplierProducts(
       status: "RUNNING",
     },
   });
+
+  // Per-SKU trail for the admin detail view. Capped: a pathological supplier feed
+  // must never turn a single run into tens of thousands of rows.
+  const MAX_LOG_ITEMS = 500;
+  const logItems: Prisma.SupplierSyncLogItemCreateManyInput[] = [];
+  const recordItem = (
+    item: Omit<Prisma.SupplierSyncLogItemCreateManyInput, "logId">,
+  ) => {
+    if (logItems.length < MAX_LOG_ITEMS) {
+      logItems.push({ ...item, logId: syncLog.id });
+    }
+  };
+  const vnd = (value: unknown) =>
+    Number(value).toLocaleString("vi-VN", { maximumFractionDigits: 0 });
 
   try {
     const { supplier, adapter, context } = await resolveSupplier(supplierId);
@@ -177,6 +191,13 @@ export async function syncSupplierProducts(
           previousCost !== null &&
           !d(previousCost.toString()).equals(costDecimal);
 
+        // What this SKU actually changed on the supplier side — drives the
+        // "Cập nhật" list in the admin sync detail dialog.
+        const changeNotes: string[] = [];
+        if (isPriceChanged) {
+          changeNotes.push(`Giá nhập: ${vnd(previousCost)} → ${vnd(costDecimal)}`);
+        }
+
         const internalCategoryId = item.categoryId
           ? (categoryIdMap.get(item.categoryId) ?? null)
           : null;
@@ -189,6 +210,24 @@ export async function syncSupplierProducts(
           item.isActive && !isOutOfStock ? "ACTIVE" : "INACTIVE";
         const mappingActive =
           isSupplierActive && item.isActive && !isOutOfStock;
+
+        if (existingSp) {
+          if (existingSp.name !== item.name) {
+            changeNotes.push(`Tên: ${existingSp.name} → ${item.name}`);
+          }
+          // Stock moves on almost every run of a live supplier, and it is the
+          // number admins actually watch — so it always earns a row.
+          if (existingSp.stock !== item.stock) {
+            changeNotes.push(
+              `Tồn kho: ${existingSp.stock ?? "-"} → ${item.stock ?? "-"}`,
+            );
+          }
+          if (existingSp.normalizedStatus !== normalizedStatus) {
+            changeNotes.push(
+              `Trạng thái NCC: ${existingSp.normalizedStatus} → ${normalizedStatus}`,
+            );
+          }
+        }
 
         const sp = await prisma.supplierProduct.upsert({
           where: {
@@ -370,12 +409,37 @@ export async function syncSupplierProducts(
             },
           });
         }
+
+        if (!existingSp) {
+          recordItem({
+            productId: product.id,
+            supplierProductId: item.supplierProductId,
+            name: item.name,
+            kind: "NEW",
+            detail: `Giá nhập ${vnd(costDecimal)} · Tồn kho ${item.stock ?? "N/A"}`,
+          });
+        } else if (changeNotes.length > 0) {
+          recordItem({
+            productId: product.id,
+            supplierProductId: item.supplierProductId,
+            name: item.name,
+            kind: "UPDATED",
+            detail: changeNotes.join(" · "),
+          });
+        }
       } catch (itemErr) {
         logger.error(
           { err: itemErr, productId: item.supplierProductId },
           "Error syncing product item",
         );
         failedProducts++;
+        recordItem({
+          supplierProductId: item.supplierProductId,
+          name: item.name,
+          kind: "FAILED",
+          detail:
+            itemErr instanceof Error ? itemErr.message : "Lỗi không xác định",
+        });
       }
     }
 
@@ -392,7 +456,7 @@ export async function syncSupplierProducts(
           supplierProductId: { notIn: Array.from(seenSupplierProductIds) },
           isStale: false,
         },
-        select: { id: true },
+        select: { id: true, name: true, supplierProductId: true },
       });
 
       const guard = evaluateDeactivationGuard({
@@ -446,6 +510,8 @@ export async function syncSupplierProducts(
       } else if (vanished.length > 0) {
         const vanishedIds = vanished.map((v) => v.id);
 
+        const vanishingById = new Map(vanished.map((v) => [v.id, v]));
+
         await prisma.supplierProduct.updateMany({
           where: { id: { in: vanishedIds } },
           data: { isStale: true, normalizedStatus: "INACTIVE" },
@@ -453,7 +519,7 @@ export async function syncSupplierProducts(
 
         const mappings = await prisma.productSupplierMapping.findMany({
           where: { supplierProductId: { in: vanishedIds }, isActive: true },
-          select: { id: true, productId: true },
+          select: { id: true, productId: true, supplierProductId: true },
         });
 
         if (mappings.length > 0) {
@@ -473,9 +539,33 @@ export async function syncSupplierProducts(
                 data: { status: "INACTIVE", lastSyncedAt: new Date() },
               });
               deactivatedProducts++;
+
+              const vanishedSku = vanishingById.get(
+                mappings.find((m) => m.productId === productId)
+                  ?.supplierProductId ?? "",
+              );
+              recordItem({
+                productId,
+                supplierProductId: vanishedSku?.supplierProductId ?? "",
+                name: vanishedSku?.name ?? "SKU không còn nguồn cung",
+                kind: "DEACTIVATED",
+                detail: "Không còn trong phản hồi của nhà cung cấp",
+              });
             }
           }
         }
+      }
+    }
+
+    // The trail is a troubleshooting aid — never let a logging failure fail the run.
+    if (logItems.length > 0) {
+      try {
+        await prisma.supplierSyncLogItem.createMany({ data: logItems });
+      } catch (logErr) {
+        logger.warn(
+          { err: logErr, supplierId, logId: syncLog.id },
+          "Could not persist sync log items",
+        );
       }
     }
 
@@ -515,6 +605,14 @@ export async function syncSupplierProducts(
 
     await scheduleNextSync(supplierId);
 
+    // Rolling 30-day window: the per-SKU trail is for recent troubleshooting, not
+    // an audit ledger, so it must not grow forever.
+    await prisma.supplierSyncLogItem
+      .deleteMany({
+        where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } },
+      })
+      .catch(() => undefined);
+
     await invalidateProductCache();
     pushEvent({
       type: "product.synced",
@@ -551,6 +649,13 @@ export async function syncSupplierProducts(
     const durationMs = Date.now() - startedAt;
     const errorMsg =
       error instanceof Error ? error.message : "Đồng bộ thất bại";
+
+    // Keep whatever trail was collected before the run blew up.
+    if (logItems.length > 0) {
+      await prisma.supplierSyncLogItem
+        .createMany({ data: logItems })
+        .catch(() => undefined);
+    }
 
     await prisma.supplierSyncLog.update({
       where: { id: syncLog.id },

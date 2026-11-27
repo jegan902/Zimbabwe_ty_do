@@ -95,6 +95,21 @@ function toErrorResponse(error: unknown): NextResponse {
     return errorResponse(error, error.statusCode);
   }
 
+  // The database is saturated or unreachable. These are "try again in a moment"
+  // conditions, not bugs: answering 503 keeps the client from retrying inside a
+  // 500 loop and tells the platform the instance is unhealthy.
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    logger.error({ err: error }, "Database unavailable");
+    return errorResponse(
+      new AppError(
+        503,
+        "DATABASE_UNAVAILABLE",
+        "Hệ thống đang bận, vui lòng thử lại sau ít giây",
+      ),
+      503,
+    );
+  }
+
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") {
       const target = Array.isArray(error.meta?.target)
@@ -115,6 +130,30 @@ function toErrorResponse(error: unknown): NextResponse {
       return errorResponse(
         new AppError(409, "CONSTRAINT", "Dữ liệu liên quan không tồn tại"),
         409,
+      );
+    }
+    // P2024 = pool exhausted, P2028 = transaction expired / closed early,
+    // P2034 = write conflict or deadlock. All three mean "too much at once".
+    if (["P2024", "P2028", "P2034"].includes(error.code)) {
+      logger.warn({ err: error }, "Database contention error");
+      return errorResponse(
+        new AppError(
+          503,
+          "DATABASE_BUSY",
+          "Hệ thống đang xử lý nhiều yêu cầu, vui lòng thử lại sau ít giây",
+        ),
+        503,
+      );
+    }
+    if (["P1000", "P1001", "P1002", "P1008", "P1017"].includes(error.code)) {
+      logger.error({ err: error }, "Cannot reach database");
+      return errorResponse(
+        new AppError(
+          503,
+          "DATABASE_UNAVAILABLE",
+          "Hệ thống đang bận, vui lòng thử lại sau ít giây",
+        ),
+        503,
       );
     }
   }

@@ -23,6 +23,18 @@ import { recordOrderStatus } from "@/lib/services/order-audit";
 import logger from "@/lib/utils/logger";
 import crypto from "crypto";
 
+/**
+ * Budget for the money-path transactions.
+ *
+ * An interactive transaction holds one pooled connection for its whole lifetime,
+ * and under a burst it first waits for a free connection (`maxWait`) and then for
+ * the product/wallet row locks (`timeout`). The Prisma defaults (2s / 5s) turn a
+ * short queue into a P2028 failure, so a perfectly valid order dies while the
+ * system is merely busy. These values are still bounded: a transaction that needs
+ * more than 15s is broken, not slow.
+ */
+const TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const;
+
 export interface CheckoutInput {
   userId: string;
   productId: string;
@@ -466,7 +478,7 @@ export async function checkoutDirect(
       });
 
       return processing;
-    });
+    }, TX_OPTIONS);
   } catch (err) {
     // Two retries with the same key can pass the replay check together; the
     // unique index lets exactly one of them create the order.
@@ -603,7 +615,7 @@ export async function checkoutDirect(
             orderCode: order.orderCode,
           });
         }
-      });
+      }, TX_OPTIONS);
     } catch (err) {
       // The supplier delivered but the settlement could not be committed: never
       // leave the order in PROCESSING, where nothing looks for it.
@@ -698,7 +710,7 @@ export async function checkoutDirect(
         to: "FAILED",
         reason: `Nhà cung cấp từ chối: ${outcome.message}`,
       });
-    });
+    }, TX_OPTIONS);
 
     realtimeBus.publish({
       type: "order.updated",
@@ -726,7 +738,7 @@ export async function checkoutDirect(
         to: "RECONCILIATION",
         reason: `Nhà cung cấp trả kết quả không xác định: ${outcome.message}`,
       });
-    });
+    }, TX_OPTIONS);
 
     realtimeBus.publish({
       type: "order.updated",

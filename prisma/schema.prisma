@@ -177,6 +177,10 @@ model WalletTransaction {
   @@index([status])
   @@index([transactionType])
   @@index([referenceId])
+  // Wallet history pages read one wallet newest-first.
+  @@index([walletId, createdAt])
+  // Reconciliation checks "has a DEPOSIT row for this reference" per deposit.
+  @@index([referenceId, transactionType])
 }
 
 model WalletReservation {
@@ -410,10 +414,37 @@ model SupplierSyncLog {
   finishedAt           DateTime?
 
   supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  items    SupplierSyncLogItem[]
 
   @@index([supplierId])
   @@index([startedAt])
   @@index([status])
+}
+
+enum SyncItemKind {
+  NEW
+  UPDATED
+  DEACTIVATED
+  FAILED
+}
+
+/// Per-SKU trail of a run. Only SKUs the run actually changed are written here —
+/// logging every rescanned product would grow without bound. `name` and
+/// `supplierProductId` are snapshots so the trail survives product deletion.
+model SupplierSyncLogItem {
+  id                String       @id @default(cuid())
+  logId             String
+  productId         String?
+  supplierProductId String
+  name              String
+  kind              SyncItemKind
+  detail            String?      @db.Text
+  createdAt         DateTime     @default(now())
+
+  log SupplierSyncLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+
+  @@index([logId, kind])
+  @@index([createdAt])
 }
 
 model SupplierApiLog {
@@ -574,6 +605,9 @@ model Product {
   @@index([isFeatured])
   @@index([isHidden])
   @@index([sellingPrice])
+  // Storefront browse: status filter + default sort / category filter.
+  @@index([status, sortOrder])
+  @@index([status, categoryId])
 }
 
 model ProductSupplierMapping {
@@ -751,6 +785,10 @@ model Order {
   @@index([createdAt])
   @@index([orderCode])
   @@index([supplierTransId])
+  // Reconciliation scans in-flight orders ordered by age; admin filters do the same.
+  @@index([status, updatedAt])
+  // Customer order list: newest first for one user.
+  @@index([userId, createdAt])
 }
 
 model OrderCredential {
@@ -824,6 +862,9 @@ model PaymentTransaction {
   @@index([status])
   @@index([createdAt])
   @@index([paymentCode])
+  // Housekeeping expires stale intents; reconciliation re-reads verified ones.
+  @@index([status, expiresAt])
+  @@index([status, verifiedAt])
 }
 
 model PaymentWebhook {
@@ -842,6 +883,8 @@ model PaymentWebhook {
   @@unique([gatewayName, webhookId])
   @@index([processed])
   @@index([createdAt])
+  // Retention sweep deletes processed rows older than N days.
+  @@index([processed, createdAt])
 }
 
 // ============================================================================

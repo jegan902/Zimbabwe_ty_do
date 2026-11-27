@@ -14,10 +14,20 @@ import {
   Zap,
   ArrowRight,
   TrendingUp,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -79,6 +89,45 @@ function NextRunCountdown({ target }: { target: string }) {
   );
 }
 
+/** Flat list of SKUs a run touched, with the before/after note recorded server-side. */
+function SyncItemList({
+  items,
+  empty,
+}: {
+  items: any[];
+  empty: string;
+}) {
+  if (items.length === 0) {
+    return (
+      <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
+        {empty}
+      </p>
+    );
+  }
+
+  return (
+    <div className="max-h-64 divide-y overflow-y-auto rounded-xl border">
+      {items.map((item) => (
+        <div key={item.id} className="px-3 py-2 space-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="max-w-[340px] truncate font-semibold text-foreground">
+              {item.name}
+            </span>
+            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+              #{item.supplierProductId || "-"}
+            </span>
+          </div>
+          {item.detail && (
+            <p className="text-[10px] text-muted-foreground break-words">
+              {item.detail}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function AdminSyncPage() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
@@ -98,6 +147,16 @@ export default function AdminSyncPage() {
     nextSyncAt: string | null;
   } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Detail dialog for a single sync run
+  const [detailLogId, setDetailLogId] = useState<string | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailData, setDetailData] = useState<{
+    log: any;
+    items: any[];
+    priceChanges: any[];
+    priceChangesTruncated?: boolean;
+  } | null>(null);
 
   const selectedSupplierIdRef = useRef(selectedSupplierId);
   useEffect(() => {
@@ -293,6 +352,29 @@ export default function AdminSyncPage() {
     }
   };
 
+  // Load what a single run actually did (summary + price changes it recorded)
+  const openLogDetail = async (log: any) => {
+    setDetailLogId(log.id);
+    setDetailData(null);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(
+        `/api/admin/suppliers/${log.supplierId}/sync-logs/${log.id}`,
+      );
+      const json = await res.json();
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Không tải được chi tiết",
+        );
+      setDetailData(json.data);
+    } catch (err: any) {
+      toast.error(err.message);
+      setDetailLogId(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   const handleLogPageChange = (next: number) => {
     logPageRef.current = next;
     setLogPage(next);
@@ -316,6 +398,12 @@ export default function AdminSyncPage() {
   }
 
   const selectedSupplier = suppliers.find((s) => s.id === selectedSupplierId);
+  // The list row is enough for the dialog header while the detail request runs.
+  const detailLog =
+    detailData?.log ?? logs.find((l) => l.id === detailLogId) ?? null;
+  // The detail response carries every recorded kind in one list.
+  const detailItems = (kind: string) =>
+    detailData?.items.filter((item) => item.kind === kind) ?? [];
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -598,6 +686,7 @@ export default function AdminSyncPage() {
                     Lỗi
                   </th>
                   <th className="py-2.5 px-3 text-center">Trạng thái</th>
+                  <th className="py-2.5 px-3 text-center">Chi tiết</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -661,6 +750,17 @@ export default function AdminSyncPage() {
                             : log.status}
                       </Badge>
                     </td>
+                    <td className="py-3 px-3 text-center">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openLogDetail(log)}
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                        title="Xem chi tiết đồng bộ"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -682,6 +782,292 @@ export default function AdminSyncPage() {
           />
         )}
       </div>
+
+      {/* Single Sync Run Detail Dialog */}
+      <Dialog
+        open={detailLogId !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailLogId(null);
+            setDetailData(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-3xl w-[92vw] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex flex-wrap items-center gap-2">
+              Chi tiết lần đồng bộ
+              {detailLog && (
+                <Badge
+                  variant={
+                    detailLog.status === "SUCCESS"
+                      ? "default"
+                      : detailLog.status === "FAILED"
+                        ? "destructive"
+                        : "secondary"
+                  }
+                  className="text-[10px]"
+                >
+                  {detailLog.status === "SUCCESS"
+                    ? "Thành công"
+                    : detailLog.status === "FAILED"
+                      ? "Thất bại"
+                      : detailLog.status}
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {detailLog
+                ? `${new Date(detailLog.startedAt).toLocaleString("vi-VN")} · ${selectedSupplier?.name ?? "Nhà cung cấp"}`
+                : "Đang tải chi tiết..."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {detailLoading && !detailData ? (
+            <div className="flex items-center justify-center py-10">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            </div>
+          ) : detailLog ? (
+            <div className="space-y-4 text-xs">
+              {/* Run counters */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  {
+                    label: "Tổng SKU quét",
+                    value: detailLog.totalProducts ?? 0,
+                    tone: "text-foreground",
+                  },
+                  {
+                    label: "Thêm mới",
+                    value: `+${detailLog.newProducts ?? 0}`,
+                    tone: "text-emerald-600",
+                  },
+                  {
+                    label: "Cập nhật",
+                    value: detailLog.updatedProducts ?? 0,
+                    tone: "text-blue-600",
+                  },
+                  {
+                    label: "Đổi giá",
+                    value: detailLog.priceChangedProducts ?? 0,
+                    tone: "text-amber-600",
+                  },
+                  {
+                    label: "Ngừng bán",
+                    value: detailLog.deactivatedProducts ?? 0,
+                    tone: "text-muted-foreground",
+                  },
+                  {
+                    label: "Lỗi",
+                    value: detailLog.failedProducts ?? 0,
+                    tone: "text-destructive",
+                  },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-xl border bg-muted/30 px-3 py-2"
+                  >
+                    <span className="block text-[10px] text-muted-foreground">
+                      {stat.label}
+                    </span>
+                    <span className={`block text-base font-black ${stat.tone}`}>
+                      {stat.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Run timeline */}
+              <div className="rounded-xl border p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Kích hoạt bởi:</span>
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {detailLog.trigger}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Bắt đầu:</span>
+                  <span className="font-semibold">
+                    {new Date(detailLog.startedAt).toLocaleString("vi-VN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Kết thúc:</span>
+                  <span className="font-semibold">
+                    {detailLog.finishedAt
+                      ? new Date(detailLog.finishedAt).toLocaleString("vi-VN")
+                      : "Chưa kết thúc"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Thời lượng:</span>
+                  <span className="font-mono font-semibold">
+                    {detailLog.durationMs
+                      ? `${(detailLog.durationMs / 1000).toFixed(1)}s`
+                      : "-"}
+                  </span>
+                </div>
+              </div>
+
+              {detailLog.error && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 space-y-1">
+                  <div className="flex items-center gap-1.5 text-destructive font-semibold text-[11px]">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Lỗi ghi nhận được
+                  </div>
+                  <pre className="text-[10px] font-mono whitespace-pre-wrap max-h-40 overflow-y-auto text-destructive">
+                    {detailLog.error}
+                  </pre>
+                </div>
+              )}
+
+              {/* What the run actually changed, per SKU */}
+              {!detailData ? (
+                <div className="rounded-xl border px-3 py-6 text-center text-[11px] text-muted-foreground">
+                  Đang tải danh sách SKU thay đổi...
+                </div>
+              ) : (
+                <Tabs defaultValue="UPDATED" className="gap-0">
+                  <TabsList
+                    variant="line"
+                    className="w-full justify-start overflow-x-auto"
+                  >
+                    <TabsTrigger value="NEW">
+                      Thêm mới ({detailItems("NEW").length})
+                    </TabsTrigger>
+                    <TabsTrigger value="UPDATED">
+                      Cập nhật ({detailItems("UPDATED").length})
+                    </TabsTrigger>
+                    <TabsTrigger value="PRICE">
+                      Đổi giá ({detailData.priceChanges.length})
+                    </TabsTrigger>
+                    <TabsTrigger value="DEACTIVATED">
+                      Ngừng bán ({detailItems("DEACTIVATED").length})
+                    </TabsTrigger>
+                    <TabsTrigger value="FAILED">
+                      Lỗi ({detailItems("FAILED").length})
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="NEW" className="pt-3">
+                    <SyncItemList
+                      items={detailItems("NEW")}
+                      empty="Lần chạy này không phát hiện SKU mới."
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="UPDATED" className="space-y-2 pt-3">
+                    <p className="text-[10px] text-muted-foreground">
+                      Lần chạy xử lý {detailLog.updatedProducts ?? 0} SKU đã có;{" "}
+                      {detailItems("UPDATED").length} SKU có thay đổi tên, giá
+                      nhập, tồn kho hoặc trạng thái được liệt kê dưới đây (tối
+                      đa 500 dòng).
+                    </p>
+                    <SyncItemList
+                      items={detailItems("UPDATED")}
+                      empty="Không SKU nào thay đổi tên, giá nhập, tồn kho hay trạng thái — dữ liệu quét lại giống hệt lần trước."
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="PRICE" className="pt-3">
+                    {detailData.priceChanges.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
+                        Không có sản phẩm nào thay đổi giá nhập / giá bán trong
+                        lần đồng bộ này.
+                      </p>
+                    ) : (
+                      <div className="max-h-64 overflow-y-auto rounded-xl border">
+                        <table className="w-full text-[11px] text-left">
+                          <thead className="sticky top-0 bg-muted/80 backdrop-blur">
+                            <tr className="text-muted-foreground font-semibold">
+                              <th className="py-2 px-3">Sản phẩm</th>
+                              <th className="py-2 px-3 text-right">Giá nhập</th>
+                              <th className="py-2 px-3 text-right">Giá bán</th>
+                              <th className="py-2 px-3 text-right">Lợi nhuận</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y">
+                            {detailData.priceChanges.map((pc) => (
+                              <tr key={pc.id} className="hover:bg-muted/30">
+                                <td className="py-2 px-3 font-medium text-foreground max-w-[220px] truncate">
+                                  {pc.product?.name ?? "-"}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono whitespace-nowrap">
+                                  {pc.previousCost != null && (
+                                    <span className="text-muted-foreground line-through mr-1">
+                                      {Number(pc.previousCost).toLocaleString(
+                                        "vi-VN",
+                                      )}
+                                    </span>
+                                  )}
+                                  <span className="font-bold text-foreground">
+                                    {Number(pc.supplierCost).toLocaleString(
+                                      "vi-VN",
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono whitespace-nowrap">
+                                  {pc.previousSellingPrice != null && (
+                                    <span className="text-muted-foreground line-through mr-1">
+                                      {Number(
+                                        pc.previousSellingPrice,
+                                      ).toLocaleString("vi-VN")}
+                                    </span>
+                                  )}
+                                  <span className="font-bold text-foreground">
+                                    {Number(pc.sellingPrice).toLocaleString(
+                                      "vi-VN",
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right font-semibold text-emerald-600">
+                                  {Number(pc.profitRate).toFixed(2)}%
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {detailData.priceChangesTruncated && (
+                          <p className="px-3 py-2 text-[10px] text-muted-foreground border-t">
+                            Chỉ hiển thị 200 thay đổi đầu tiên của lần chạy này.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="DEACTIVATED" className="pt-3">
+                    <SyncItemList
+                      items={detailItems("DEACTIVATED")}
+                      empty="Không SKU nào bị ngừng bán trong lần chạy này."
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="FAILED" className="pt-3">
+                    <SyncItemList
+                      items={detailItems("FAILED")}
+                      empty="Không SKU nào lỗi trong lần chạy này."
+                    />
+                  </TabsContent>
+                </Tabs>
+              )}
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDetailLogId(null);
+                setDetailData(null);
+              }}
+              className="text-xs"
+            >
+              Đóng
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

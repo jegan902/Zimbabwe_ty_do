@@ -1,10 +1,15 @@
 /**
  * Re-encrypts data at rest after `ENCRYPTION_KEY` changes.
  *
- * Covered columns: `Supplier.apiKey` (format `enc:v1:<iv>:<tag>:<data>`) and
- * `User.apiKeyEnc` (raw `<iv>:<tag>:<data>`). Partner API keys keep working either
- * way (lookup goes through `apiKeyHash`), but without this step the owner can no
- * longer read their key back and the system silently rotates it.
+ * Covered columns, all AES-256-GCM:
+ *  - `Supplier.apiKey` — `enc:v1:<iv>:<tag>:<data>`
+ *  - `User.apiKeyEnc` — raw `<iv>:<tag>:<data>`; partner keys keep working either
+ *    way (lookup goes through `apiKeyHash`), but without this step the owner can no
+ *    longer read their key back and the system silently rotates it
+ *  - `User.twoFactorSecretEnc`, `ProductStockItem.encryptedData`,
+ *    `OrderCredential.encryptedData` — raw rows. Missing these leaves 2FA logins,
+ *    warehouse purchases and already-delivered orders undecryptable, which surfaces
+ *    to operators as "Unsupported state or unable to authenticate data".
  *
  * Usage — the old key is supplied explicitly, the new one is the current .env:
  *
@@ -20,6 +25,8 @@
 import "dotenv/config";
 import crypto from "node:crypto";
 import { prisma } from "../src/lib/utils/db";
+
+const PAGE_SIZE = 500;
 
 const ALGORITHM = "aes-256-gcm";
 const ENCRYPTED_PREFIX = "enc:v1:";
@@ -49,7 +56,9 @@ function resolveOldKey(): Buffer {
   if (/^[0-9a-fA-F]{64}$/.test(hex)) return Buffer.from(hex, "hex");
   if (hex) throw new Error("OLD_ENCRYPTION_KEY is not 64 hex characters");
 
-  const fromSecret = (process.env.OLD_KEY_FROM_SESSION_SECRET ?? "").toLowerCase();
+  const fromSecret = (
+    process.env.OLD_KEY_FROM_SESSION_SECRET ?? ""
+  ).toLowerCase();
   if (["1", "true", "yes"].includes(fromSecret)) return keyFromSessionSecret();
 
   throw new Error(
@@ -101,11 +110,15 @@ function rotate(
   const plaintext = decryptWith(payload, oldKey);
   if (plaintext !== null) {
     const data = encryptWith(plaintext, newKey);
-    return { outcome: "rotated", value: stripPrefix ? `${ENCRYPTED_PREFIX}${data}` : data };
+    return {
+      outcome: "rotated",
+      value: stripPrefix ? `${ENCRYPTED_PREFIX}${data}` : data,
+    };
   }
 
   // Already rotated by an earlier run (or written with the new key).
-  if (decryptWith(payload, newKey) !== null) return { outcome: "alreadyCurrent" };
+  if (decryptWith(payload, newKey) !== null)
+    return { outcome: "alreadyCurrent" };
   return { outcome: "unreadable" };
 }
 
@@ -125,6 +138,14 @@ async function main() {
     apiKeysRotated: 0,
     apiKeysSkipped: 0,
     apiKeysUnreadable: [] as string[],
+    twoFactorRotated: 0,
+    twoFactorUnreadable: [] as string[],
+    stockRotated: 0,
+    stockSkipped: 0,
+    stockUnreadable: 0,
+    orderCredentialsRotated: 0,
+    orderCredentialsSkipped: 0,
+    orderCredentialsUnreadable: 0,
   };
 
   const suppliers = await prisma.supplier.findMany({
@@ -160,30 +181,139 @@ async function main() {
   }
 
   const users = await prisma.user.findMany({
-    where: { apiKeyEnc: { not: null } },
-    select: { id: true, email: true, apiKeyEnc: true },
+    where: {
+      OR: [{ apiKeyEnc: { not: null } }, { twoFactorSecretEnc: { not: null } }],
+    },
+    select: {
+      id: true,
+      email: true,
+      apiKeyEnc: true,
+      twoFactorSecretEnc: true,
+    },
   });
 
   for (const user of users) {
-    const { outcome, value } = rotate(user.apiKeyEnc ?? "", oldKey, newKey, false);
-    if (outcome === "rotated" && value) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { apiKeyEnc: value },
-      });
-      summary.apiKeysRotated += 1;
-    } else if (outcome === "alreadyCurrent") {
-      summary.apiKeysSkipped += 1;
-    } else {
-      summary.apiKeysUnreadable.push(user.email);
+    if (user.apiKeyEnc) {
+      const { outcome, value } = rotate(user.apiKeyEnc, oldKey, newKey, false);
+      if (outcome === "rotated" && value) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { apiKeyEnc: value },
+        });
+        summary.apiKeysRotated += 1;
+      } else if (outcome === "alreadyCurrent") {
+        summary.apiKeysSkipped += 1;
+      } else {
+        summary.apiKeysUnreadable.push(user.email);
+      }
+    }
+
+    if (user.twoFactorSecretEnc) {
+      const { outcome, value } = rotate(
+        user.twoFactorSecretEnc,
+        oldKey,
+        newKey,
+        false,
+      );
+      if (outcome === "rotated" && value) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { twoFactorSecretEnc: value },
+        });
+        summary.twoFactorRotated += 1;
+      } else if (outcome === "unreadable") {
+        // The 2FA secret can only be re-enrolled, it cannot be rebuilt from a hash.
+        summary.twoFactorUnreadable.push(user.email);
+      }
     }
   }
 
+  /**
+   * Warehouse rows and delivered credentials grow without bound, so they are paged
+   * instead of loaded at once. Rows that already decrypt with the new key are
+   * skipped, which keeps a re-run harmless.
+   */
+  async function rotateTable(
+    fetchPage: (
+      skip: number,
+    ) => Promise<Array<{ id: string; encryptedData: string }>>,
+    update: (id: string, value: string) => Promise<unknown>,
+  ): Promise<{ rotated: number; skipped: number; unreadable: number }> {
+    const result = { rotated: 0, skipped: 0, unreadable: 0 };
+
+    for (let skip = 0; ; skip += PAGE_SIZE) {
+      const page = await fetchPage(skip);
+
+      for (const row of page) {
+        const { outcome, value } = rotate(
+          row.encryptedData,
+          oldKey,
+          newKey,
+          false,
+        );
+        if (outcome === "rotated" && value) {
+          await update(row.id, value);
+          result.rotated += 1;
+        } else if (outcome === "alreadyCurrent") {
+          result.skipped += 1;
+        } else {
+          result.unreadable += 1;
+        }
+      }
+
+      if (page.length < PAGE_SIZE) break;
+    }
+
+    return result;
+  }
+
+  const stock = await rotateTable(
+    (skip) =>
+      prisma.productStockItem.findMany({
+        select: { id: true, encryptedData: true },
+        orderBy: { id: "asc" },
+        skip,
+        take: PAGE_SIZE,
+      }),
+    (id, value) =>
+      prisma.productStockItem.update({
+        where: { id },
+        data: { encryptedData: value },
+      }),
+  );
+  summary.stockRotated = stock.rotated;
+  summary.stockSkipped = stock.skipped;
+  summary.stockUnreadable = stock.unreadable;
+
+  const orderCredentials = await rotateTable(
+    (skip) =>
+      prisma.orderCredential.findMany({
+        select: { id: true, encryptedData: true },
+        orderBy: { id: "asc" },
+        skip,
+        take: PAGE_SIZE,
+      }),
+    (id, value) =>
+      prisma.orderCredential.update({
+        where: { id },
+        data: { encryptedData: value },
+      }),
+  );
+  summary.orderCredentialsRotated = orderCredentials.rotated;
+  summary.orderCredentialsSkipped = orderCredentials.skipped;
+  summary.orderCredentialsUnreadable = orderCredentials.unreadable;
+
   console.log(JSON.stringify(summary, null, 2));
 
-  if (summary.suppliersUnreadable.length > 0 || summary.apiKeysUnreadable.length > 0) {
+  if (
+    summary.suppliersUnreadable.length > 0 ||
+    summary.apiKeysUnreadable.length > 0 ||
+    summary.twoFactorUnreadable.length > 0 ||
+    summary.stockUnreadable > 0 ||
+    summary.orderCredentialsUnreadable > 0
+  ) {
     console.error(
-      "[reencrypt] Some rows decrypt with neither key. Their credentials must be re-entered (supplier) or will be rotated on next read (partner API key).",
+      "[reencrypt] Some rows decrypt with neither key. Their credentials must be re-entered (supplier), re-imported (stock) or re-enrolled (2FA); partner API keys are rotated on next read.",
     );
     process.exitCode = 1;
   }

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 
 export function OrderResultClient({ orderCode }: { orderCode: string }) {
@@ -176,156 +175,35 @@ export function OrderResultClient({ orderCode }: { orderCode: string }) {
             với nhà cung cấp.
           </p>
         ) : (
-          <Tabs defaultValue="raw" className="gap-3">
-            <TabsList>
-              <TabsTrigger value="raw">Nội dung gốc</TabsTrigger>
-              <TabsTrigger value="parsed">
-                Đã tách tài khoản / mật khẩu
-              </TabsTrigger>
-            </TabsList>
-
-            {/* Tab 1: exactly what the supplier returned, nothing dropped. */}
-            <TabsContent value="raw" className="space-y-3">
-              {order.credentials.map((cred: any) => (
-                <div
-                  key={cred.position}
-                  className="rounded-xl border bg-muted/40 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-sans text-[11px] font-semibold text-muted-foreground">
-                      Tài khoản #{cred.position}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        copyText(cred.raw, `tài khoản #${cred.position}`)
-                      }
-                      className="h-7 px-2 text-xs gap-1"
-                    >
-                      <Copy className="h-3 w-3" /> Sao chép dòng này
-                    </Button>
-                  </div>
-                  <pre className="whitespace-pre-wrap break-all rounded-lg border bg-background p-3 font-mono text-xs font-semibold select-all">
-                    {cred.raw}
-                  </pre>
-                </div>
-              ))}
-            </TabsContent>
-
-            {/* Tab 2: username / password split out of the same line. */}
-            <TabsContent value="parsed" className="space-y-3">
-              {order.credentials.map((cred: any) => {
-                // The supplier line is "user|pass|..." — anything past the second
-                // field used to be silently dropped, so surface it instead.
-                const extras = String(cred.raw || "")
-                  .split("|")
-                  .map((part) => part.trim())
-                  .slice(2)
-                  .filter(Boolean);
-
-                return (
-                  <div
-                    key={cred.position}
-                    className="rounded-xl border bg-muted/40 p-4 space-y-3 font-mono text-xs"
+          // Whatever the warehouse line or the supplier response contained, shown
+          // verbatim: no null field can ever hide a delivery from the buyer.
+          <div className="space-y-3">
+            {order.credentials.map((cred: any) => (
+              <div
+                key={cred.position}
+                className="rounded-xl border bg-muted/40 p-4 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-sans text-[11px] font-semibold text-muted-foreground">
+                    Tài khoản #{cred.position}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      copyText(cred.raw, `tài khoản #${cred.position}`)
+                    }
+                    className="h-7 px-2 text-xs gap-1"
                   >
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span className="font-sans font-semibold text-[11px]">
-                        Tài khoản #{cred.position}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          copyText(cred.raw, `tài khoản #${cred.position}`)
-                        }
-                        className="h-7 px-2 text-xs gap-1"
-                      >
-                        <Copy className="h-3 w-3" /> Sao chép dòng này
-                      </Button>
-                    </div>
-
-                    {cred.username && cred.password ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <div className="rounded-lg bg-background p-2.5 border flex items-center justify-between">
-                          <div className="overflow-hidden">
-                            <span className="text-[10px] text-muted-foreground font-sans block">
-                              Tài khoản
-                            </span>
-                            <span className="font-bold truncate select-all">
-                              {cred.username}
-                            </span>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => copyText(cred.username, "tài khoản")}
-                            className="h-7 w-7 p-0 shrink-0"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-
-                        <div className="rounded-lg bg-background p-2.5 border flex items-center justify-between">
-                          <div className="overflow-hidden">
-                            <span className="text-[10px] text-muted-foreground font-sans block">
-                              Mật khẩu
-                            </span>
-                            <span className="font-bold truncate select-all">
-                              {cred.password}
-                            </span>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => copyText(cred.password, "mật khẩu")}
-                            className="h-7 w-7 p-0 shrink-0"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-
-                        {extras.map((extra: string, i: number) => (
-                          <div
-                            key={i}
-                            className="rounded-lg bg-background p-2.5 border flex items-center justify-between sm:col-span-2"
-                          >
-                            <div className="overflow-hidden">
-                              <span className="text-[10px] text-muted-foreground font-sans block">
-                                Trường khác #{i + 1}
-                              </span>
-                              <span className="font-bold break-all select-all">
-                                {extra}
-                              </span>
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => copyText(extra, "giá trị")}
-                              className="h-7 w-7 p-0 shrink-0"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="rounded-lg bg-background p-3 border font-semibold select-all break-all">
-                          {cred.raw}
-                        </div>
-                        <p className="font-sans text-[10px] text-muted-foreground">
-                          Nhà cung cấp trả về một dòng không theo dạng
-                          tài&nbsp;khoản|mật&nbsp;khẩu — dùng nội dung gốc ở
-                          trên.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </TabsContent>
-          </Tabs>
+                    <Copy className="h-3 w-3" /> Sao chép dòng này
+                  </Button>
+                </div>
+                <pre className="whitespace-pre-wrap break-all rounded-lg border bg-background p-3 font-mono text-xs font-semibold select-all">
+                  {cred.raw}
+                </pre>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 

@@ -15,6 +15,26 @@ import logger from "@/lib/utils/logger";
 import { INTERNAL_ADAPTER_KEY } from "../internal";
 
 /**
+ * `decipher.final()` reports "Unsupported state or unable to authenticate data"
+ * when the auth tag does not match, which in practice means ENCRYPTION_KEY changed
+ * without a re-encryption pass. Operators only see that OpenSSL string otherwise.
+ */
+function describePurchaseError(error: unknown): string {
+  const message =
+    error instanceof Error
+      ? error.message
+      : "Không lấy được tài khoản từ kho nội bộ";
+
+  if (
+    /authenticate data|bad decrypt|Invalid encrypted payload/i.test(message)
+  ) {
+    return "Không giải mã được dữ liệu kho (sai ENCRYPTION_KEY). Chạy `npm run db:reencrypt-secrets` với khoá cũ rồi thử lại.";
+  }
+
+  return message;
+}
+
+/**
  * Internal stock adapter.
  *
  * The catalogue is the operator's own warehouse: every `SupplierProduct` row
@@ -283,10 +303,7 @@ export class InternalStockAdapter implements SupplierAdapter {
       return {
         status: "FAILED",
         errorCode: "INTERNAL_STOCK_ERROR",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Không lấy được tài khoản từ kho nội bộ",
+        message: describePurchaseError(error),
         definitive: true,
         raw: null,
       };

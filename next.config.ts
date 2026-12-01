@@ -7,6 +7,22 @@ const nextConfig: NextConfig = {
   // Native / server-only modules must never be bundled into the client graph.
   serverExternalPackages: ["pino", "pino-pretty"],
 
+  // Dev-only. Next blocks cross-origin access to `/_next/*` dev resources (chunk files,
+  // fonts, HMR socket) unless the requesting host is allowlisted. Serving the app through
+  // a tunnel such as ngrok therefore leaves the page without hydration: the header keeps
+  // its loading skeleton and client-only data (login state, wallet) never arrives.
+  // Entries are hostnames only - no scheme, no port. `**` matches one or more labels.
+  allowedDevOrigins: [
+    "127.0.0.1",
+    "**.ngrok-free.dev",
+    "**.ngrok-free.app",
+    "**.ngrok.app",
+    "**.ngrok.dev",
+    "**.ngrok.io",
+    "**.trycloudflare.com",
+    "**.loca.lt",
+  ],
+
   poweredByHeader: false,
 
   // Supplier product images come from arbitrary third-party hosts, so they are

@@ -1,0 +1,17 @@
+# Cấu hình gitleaks: kế thừa toàn bộ rule mặc định, chỉ nới đúng 2 false positive
+# đã xác định. Không allowlist theo đường dẫn — nếu file khác vô tình chứa secret
+# thật (kể cả secret thật đặt trong chính ci.yml) thì vẫn bị chặn.
+#
+# 1) .github/workflows/ci.yml — ENCRYPTION_KEY giả, chỉ tồn tại trong job CI
+#    (job dùng Postgres/Redis tạm, không có dữ liệu thật để mã hoá).
+# 2) src/lib/auth/totp.test.ts — vector kiểm thử công khai RFC 6238 Appendix B
+#    (không phải bí mật của hệ thống; dùng để test TOTP).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "CI-only dummy ENCRYPTION_KEY và TOTP test vector công khai (RFC 6238)"
+regexes = [
+  '''1f8b9c2d3e4a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4''',
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
+]

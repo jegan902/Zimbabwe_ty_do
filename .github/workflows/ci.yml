@@ -14,6 +14,7 @@ permissions:
 
 env:
   # Giá trị CI-only, KHÔNG phải secret thật: mọi job đều dùng DB/Redis tạm.
+  # ENCRYPTION_KEY dưới đây là khoá giả, đã allowlist trong .gitleaks.toml.
   DATABASE_URL: postgresql://marketplace:marketplace@localhost:5432/marketplace?schema=public
   REDIS_URL: redis://localhost:6379
   SESSION_SECRET: ci-session-secret-0123456789abcdef0123456789abcdef

@@ -50,6 +50,10 @@ export const GET = apiRoute(async (request: NextRequest) => {
       quantity: o.quantity,
       sellingPrice: o.sellingPrice.toString(),
       totalAmount: o.totalAmount.toString(),
+      // The refund button needs both counters: how much was actually charged and
+      // how much already went back, otherwise it cannot tell what is left.
+      capturedAmount: o.capturedAmount.toString(),
+      refundedAmount: o.refundedAmount.toString(),
       supplierCost: o.supplierCost.toString(),
       profit: o.profit.toString(),
       status: o.status,

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getUserFromRequest } from "@/lib/auth/session";
 import { RealtimeBus, realtimeBus } from "@/lib/realtime/bus";
+import { acquireStreamQuotas, type StreamQuota } from "@/lib/realtime/stream-quota";
 import { initInProcessSyncWorker } from "@/lib/jobs/supplier-sync.scheduler";
 import { getClientIp } from "@/lib/utils/request";
 
@@ -16,28 +17,12 @@ function positiveEnv(name: string, fallback: number): number {
  * Per-client stream caps. The IP budget is intentionally larger than the user one:
  * an office, a campus or a mobile carrier NAT puts many visitors behind one
  * address, and refusing them all would look like the shop is down.
+ *
+ * Counters live in Redis (`stream-quota.ts`) so the limit is per client instead of
+ * per instance; edge/WAF limits still own global abuse control.
  */
 const MAX_STREAMS_PER_USER = positiveEnv("SSE_MAX_STREAMS_PER_USER", 3);
 const MAX_STREAMS_PER_IP = positiveEnv("SSE_MAX_STREAMS_PER_IP", 25);
-
-/**
- * In-process stream counter. Edge/WAF limits still own global abuse control; this keeps a
- * single instance from being exhausted by one client opening hundreds of SSE connections.
- */
-const openStreams = new Map<string, number>();
-
-function acquire(key: string, limit: number): boolean {
-  const current = openStreams.get(key) ?? 0;
-  if (current >= limit) return false;
-  openStreams.set(key, current + 1);
-  return true;
-}
-
-function release(key: string): void {
-  const current = openStreams.get(key) ?? 0;
-  if (current <= 1) openStreams.delete(key);
-  else openStreams.set(key, current - 1);
-}
 
 /**
  * SSE stream for catalog/order/wallet updates after supplier sync.
@@ -53,38 +38,34 @@ export async function GET(request: NextRequest) {
     const isAdmin = user?.role === "ADMIN" || user?.role === "SUPERADMIN";
 
     const clientIp = getClientIp(request);
-    const quotas: Array<[string, number]> = [];
-    if (userId) quotas.push([`user:${userId}`, MAX_STREAMS_PER_USER]);
-    quotas.push([`ip:${clientIp}`, MAX_STREAMS_PER_IP]);
+    const quotas: StreamQuota[] = [];
+    if (userId) quotas.push({ key: `user:${userId}`, limit: MAX_STREAMS_PER_USER });
+    quotas.push({ key: `ip:${clientIp}`, limit: MAX_STREAMS_PER_IP });
 
-    const acquired: string[] = [];
-    for (const [key, limit] of quotas) {
-      if (!acquire(key, limit)) {
-        acquired.forEach(release);
-        return new Response(
-          JSON.stringify({
-            success: false,
-            error: "TOO_MANY_STREAMS",
-            message:
-              "Bạn đang mở quá nhiều kết nối realtime. Vui lòng đóng bớt tab.",
-          }),
-          {
-            status: 429,
-            headers: {
-              "Content-Type": "application/json",
-              "Retry-After": "30",
-            },
+    const lease = await acquireStreamQuotas(quotas);
+    if (!lease) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: "TOO_MANY_STREAMS",
+          message:
+            "Bạn đang mở quá nhiều kết nối realtime. Vui lòng đóng bớt tab.",
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "30",
           },
-        );
-      }
-      acquired.push(key);
+        },
+      );
     }
 
     let released = false;
     const releaseAll = () => {
       if (released) return;
       released = true;
-      acquired.forEach(release);
+      lease.release();
     };
 
     // Assigned once the stream starts so `cancel()` can tear down the same resources the
@@ -109,6 +90,8 @@ export async function GET(request: NextRequest) {
 
         const heartbeat = setInterval(() => {
           controller.enqueue(encoder.encode(`: ping\n\n`));
+          // Keeps the Redis counter alive for the lifetime of this stream.
+          lease.touch();
         }, 25_000);
 
         const abort = () => {

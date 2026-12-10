@@ -484,24 +484,11 @@ export async function releaseFunds(
   return snapshot;
 }
 
-/**
- * Refunds a settled order. Used only after a confirmed failure or an admin
- * decision, never automatically on an unknown supplier outcome.
- */
-export async function refundOrder(params: {
-  userId: string;
-  orderId: string;
-  amount: Prisma.Decimal | string;
-  description?: string;
-}): Promise<WalletSnapshot> {
-  return creditWallet({
-    userId: params.userId,
-    amount: params.amount,
-    transactionType: "REFUND",
-    referenceId: params.orderId,
-    description: params.description ?? "Hoàn tiền đơn hàng",
-  });
-}
+// Refunding an order is not a wallet-only move: the money, the order counters,
+// the status history and the audit row have to commit together, so the only
+// entry point is `refundOrderAsAdmin` (src/lib/services/order-refund.service.ts).
+// A wallet-only helper used to live here; it is gone because any caller of it
+// could pay a customer twice without the order ever showing it.
 
 export interface LedgerRow {
   id: string;

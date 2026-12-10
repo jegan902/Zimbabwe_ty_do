@@ -17,7 +17,7 @@
 | Worker đồng bộ | `src/instrumentation.ts` → `initInProcessSyncWorker()` | Chỉ chạy khi `SYNC_WORKER_ENABLED` khác `false`; nhịp `SYNC_WORKER_TICK_MS` (mặc định 30s) |
 | Cơ sở dữ liệu | PostgreSQL + Prisma 7, tiền dùng `Decimal` | Không dùng `Float` cho tiền — đúng |
 | Redis | Rate limit, lock phân tán, cache, heartbeat worker | Thiếu Redis thì rate limit fail-closed |
-| Realtime | `realtimeBus` **trong process** | Chỉ hoạt động với 1 instance |
+| Realtime | `realtimeBus` fan-out trong process + bắc cầu Redis channel `realtime:events` | Chạy nhiều instance được; Redis tắt thì tự lùi về 1 process |
 | Giám sát | `GET /api/health` (DB + Redis + heartbeat worker + trạng thái catalog) | Trả 200/503, không lộ dữ liệu nhà cung cấp |
 | CI | migrate → typecheck → test → lint → build, thêm `npm audit` và gitleaks | Chất lượng baseline tốt |
 
@@ -129,7 +129,7 @@ Không có chỗ nào trong `order.service.ts` (hay partner API) giảm `Product
 | Khóa không phân tán | `activeSyncLocks` là `Set` trong bộ nhớ; chỉ đường scheduler dùng khóa Redis | Dùng Redis lock cho cả sync thủ công |
 | Không có retry theo từng SKU | Lỗi chỉ tăng `failedProducts` | Hàng đợi retry / dead-letter |
 | Không có retention | `SupplierApiLog` ghi 1 dòng mỗi request (tới 8KB), `PaymentWebhook.payload` lưu nguyên payload | Job dọn dữ liệu / partition theo tháng |
-| Realtime 1 instance | `realtimeBus` chỉ trong process | Chuyển sang Redis pub/sub nếu chạy nhiều instance |
+| ~~Realtime 1 instance~~ | Đã bắc cầu Redis pub/sub (`realtime:events`) + đếm stream trong Redis (`sse:streams:*`) | Không còn phụ thuộc 1 process |
 
 ---
 
@@ -168,14 +168,15 @@ Không có chỗ nào trong `order.service.ts` (hay partner API) giảm `Product
 - Job đối soát đơn kẹt + cảnh báo.
 - Retention/partition cho `SupplierApiLog`, `PaymentWebhook`, `SupplierSyncLog`.
 - Metrics/tracing (hiện chỉ có log Pino); không đo được latency nhà cung cấp theo thời gian.
-- Kịch bản backup/restore, hướng dẫn chạy nhiều instance (worker, SSE, lock đều giả định 1 process).
+- Kịch bản backup/restore, hướng dẫn chạy nhiều instance (worker và lock đồng bộ vẫn giả định 1 process; realtime
+  và bộ đếm SSE đã chuyển sang Redis).
 
 ### Nghiệp vụ
 - Email cho khách (đơn hoàn tất, nạp tiền thành công) — hiện chỉ có email cảnh báo cho admin.
-- Quy trình hoàn tiền có UI, xử lý giao một phần.
+- Hoàn tiền: admin đã có nút + API idempotent; còn thiếu luồng khách tự gửi yêu cầu hoàn tiền.
 - Mã giảm giá (cột `couponCode` có nhưng không dùng).
 - Báo cáo lợi nhuận/đối soát, xuất CSV.
-- Tìm kiếm thực sự (hiện chỉ `ILIKE`).
+- Tìm kiếm thực sự: `ILIKE` đã có index trigram, nhưng chưa có xếp hạng, bỏ dấu hay đồng nghĩa.
 - Đa tiền tệ / đa ngôn ngữ (VND và tiếng Việt đang hard-code).
 
 ### Kiểm thử
@@ -199,7 +200,7 @@ Chỉ có 5 file test đơn vị (money, parse, purchase-result, register, totp)
 6. Ghi `SupplierTransaction` cho mọi lần chi vốn; cập nhật số dư trong transaction.
 7. Kiểm tra số tiền webhook so với ý định nạp; job hết hạn nạp.
 8. Sync theo lô + ngưỡng chống tắt hàng loạt + lịch sử giá khi đổi biên lợi nhuận.
-9. Redis pub/sub cho SSE; retention dữ liệu log.
+9. ~~Redis pub/sub cho SSE~~ (đã làm); retention dữ liệu log.
 10. Test tích hợp cho ví, đơn hàng, webhook, sync.
 
 ### P2 — hoàn thiện sản phẩm
@@ -262,14 +263,24 @@ Lần rà soát này đọc lại toàn bộ luồng tiền, bảo mật, vận 
 
 ## D. Việc còn lại (nên làm tiếp, chưa làm)
 
-1. **Tìm kiếm ILIKE chưa có index trigram** → bật `pg_trgm` + `GIN (name gin_trgm_ops)` khi catalog > vài nghìn SKU.
-2. **Cache danh sách sản phẩm** (hiện chỉ cache category + chi tiết 60s) → cache trang 1 vài chục giây.
-3. **Đa instance**: `realtimeBus` và bộ đếm SSE nằm trong RAM từng process → cần Redis pub/sub trước khi scale ngang.
+1. ~~**Tìm kiếm ILIKE chưa có index trigram**~~ → **đã làm**: `CREATE EXTENSION pg_trgm` + GIN
+   `Product_name_idx` (`name gin_trgm_ops`), khai báo cả trong `schema.prisma` (`type: Gin`) để
+   `migrate diff` giữ kiểm tra; migration `20261210100000_product_name_trgm_index`.
+2. ~~**Cache danh sách sản phẩm**~~ → **đã làm**: trang 1 (không search, không filter admin) cache 30s
+   trong Redis, khoá nằm dưới prefix `cache:products:list` nên mọi write sản phẩm/sync vẫn xoá được.
+3. ~~**Đa instance**~~ → **đã làm**: `realtimeBus.publish` đẩy lên Redis channel `realtime:events`,
+   mỗi process subscribe và chỉ relay event của process khác (chống lặp bằng `origin` = instance id);
+   bộ đếm stream SSE chuyển sang Redis (Lua INCR/DECR + TTL 300s, heartbeat gia hạn,
+   fallback về bộ đếm RAM khi Redis chưa sẵn sàng).
 4. **Sync NCC N+1**: mỗi sản phẩm một lần upsert; nên theo lô khi catalog lớn.
 5. **CSP còn `unsafe-inline`**: chuyển sang nonce khi rảnh.
 6. **Xác thực email + tuổi thọ phiên tuyệt đối**: hiện chỉ trượt hạn, chưa có mốc cứng.
 7. **`npm audit`**: 3 high trong `effect` (chỉ dùng bởi `@prisma/config`, công cụ CLI, không nằm trong bundle
    runtime) — chấp nhận rủi ro, theo dõi bản Prisma 7.x tiếp theo.
-8. **`refundOrder` chưa dùng + chưa có idempotency key** → bổ sung trước khi mở hoàn tiền trên UI.
-9. **Drift migration**: `prisma migrate dev` báo DB lệch lịch sử (cột `username/avatar/phone` của `User`).
-   Không ảnh hưởng chạy thật nhưng nên chuẩn hoá baseline migration trước khi lên production mới.
+8. ~~**`refundOrder` chưa dùng + chưa có idempotency key**~~ → **đã làm**: nút "Hoàn tiền" ở
+   `admin/orders` (bảng + dialog chi tiết), API `POST /api/admin/orders/[id]/refund` bắt buộc
+   `Idempotency-Key`, khóa order `FOR UPDATE`, cộng ví + cập nhật `refundedAmount`/status + audit
+   trong cùng transaction. Hàm `refundOrder` cũ (không idempotency) đã bị bỏ để chỉ còn một cửa.
+9. **Drift migration**: đã có migration `20261127093000_user_api_key_ip_whitelist` drop
+   `username/avatar/phone` + thêm `apiKey/ipWhitelist`; `prisma migrate diff` trên DB dev báo
+   *No difference detected* (index `User(apiKey)` còn thiếu đã được bổ sung).

@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/utils/db";
 import { cacheGet, cacheSet, CACHE_KEYS } from "@/lib/cache/cache";
+import {
+  PRODUCT_LIST_TTL_SECONDS,
+  productListCacheKey,
+} from "@/lib/cache/list-key";
 import { NotFoundError } from "@/lib/utils/errors";
 import { Prisma } from "@prisma/client";
 
@@ -20,6 +24,27 @@ export interface ProductListParams {
 
 export interface GetCategoriesOptions {
   includeEmpty?: boolean;
+}
+
+/** Shape of one page of the storefront listing (also what Redis hands back). */
+export interface ProductListResult {
+  items: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    description: string | null;
+    image: string | null;
+    sellingPrice: string;
+    stock: number | null;
+    status: string;
+    isFeatured: boolean;
+    category: { id: string; name: string; slug: string } | null;
+    soldCount: number;
+  }>;
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 export async function getCategories(options?: GetCategoriesOptions) {
@@ -102,6 +127,25 @@ export async function getProducts(params: ProductListParams = {}) {
   );
   const limit = Math.min(100, Math.max(1, params.limit || 12));
   const skip = (page - 1) * limit;
+
+  // Served from Redis for the first page only (see `productListCacheKey`).
+  // Any product, category or supplier-sync write flushes the whole prefix, so
+  // the TTL is a backstop, not the main invalidation path.
+  const cacheKey = productListCacheKey({
+    page,
+    limit,
+    categoryId: params.categoryId,
+    search: params.search,
+    minPrice: params.minPrice,
+    maxPrice: params.maxPrice,
+    sortBy: params.sortBy,
+    status: params.status,
+    includeHidden: params.includeHidden,
+  });
+  if (cacheKey) {
+    const cached = await cacheGet<ProductListResult>(cacheKey);
+    if (cached) return cached;
+  }
 
   const where: Prisma.ProductWhereInput = {};
   const andFilters: Prisma.ProductWhereInput[] = [];
@@ -186,7 +230,7 @@ export async function getProducts(params: ProductListParams = {}) {
 
   const soldCounts = await getSoldCounts(items.map((p) => p.id));
 
-  return {
+  const result: ProductListResult = {
     items: items.map((p) => ({
       ...p,
       sellingPrice: p.sellingPrice.toString(),
@@ -197,6 +241,12 @@ export async function getProducts(params: ProductListParams = {}) {
     limit,
     totalPages: Math.ceil(total / limit),
   };
+
+  if (cacheKey) {
+    await cacheSet(cacheKey, result, PRODUCT_LIST_TTL_SECONDS);
+  }
+
+  return result;
 }
 
 export async function getProductBySlug(slug: string) {

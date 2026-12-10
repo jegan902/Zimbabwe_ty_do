@@ -5,6 +5,7 @@ import {
   ShoppingBag,
   Eye,
   Ban,
+  RotateCcw,
   RefreshCw,
   CheckCircle2,
   XCircle,
@@ -74,6 +75,13 @@ export default function AdminOrdersPage() {
   // Delete Dialog State
   const [deletingOrder, setDeletingOrder] = useState<any>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Refund Dialog State
+  const [refundingOrder, setRefundingOrder] = useState<any>(null);
+  const [refundAmountInput, setRefundAmountInput] = useState("");
+  const [refundReasonInput, setRefundReasonInput] = useState("");
+  const [refundKey, setRefundKey] = useState("");
+  const [isRefunding, setIsRefunding] = useState(false);
 
   const fetchOrders = useCallback(
     async (options?: {
@@ -251,6 +259,97 @@ export default function AdminOrdersPage() {
     }
   };
 
+  // Money only goes back when it was actually taken, so the button is bound to
+  // the charged/refunded counters instead of the status alone.
+  const refundableAmount = (order: any) => {
+    const captured = Number(order?.capturedAmount ?? 0);
+    const refunded = Number(order?.refundedAmount ?? 0);
+    return Math.max(0, captured - refunded);
+  };
+
+  const canRefund = (order: any) =>
+    ["SUCCESS", "PARTIALLY_FULFILLED", "REFUND_PENDING"].includes(
+      order?.status,
+    ) && refundableAmount(order) > 0;
+
+  // One token per refund attempt: a double click or a network retry reuses it,
+  // so the API answers with the first refund instead of paying twice.
+  const createRefundKey = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `refund-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+
+  const openRefundDialog = (order: any) => {
+    // Opening the refund form closes the detail view: two stacked dialogs make
+    // the confirm button easy to misclick.
+    setViewingOrderId(null);
+    // The list row and the detail payload name the customer/product differently,
+    // so both are normalised here and the form only reads one shape.
+    setRefundingOrder({
+      id: order.id,
+      orderCode: order.orderCode,
+      status: order.status,
+      capturedAmount: order.capturedAmount,
+      refundedAmount: order.refundedAmount,
+      customerEmail: order.customerEmail ?? order.user?.email ?? "-",
+      productName: order.productName ?? order.product?.name ?? "-",
+    });
+    setRefundAmountInput(String(refundableAmount(order)));
+    setRefundReasonInput("");
+    setRefundKey(createRefundKey());
+  };
+
+  const handleRefundOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundingOrder) return;
+
+    const amountNum = Math.round(Number(refundAmountInput));
+    const remaining = refundableAmount(refundingOrder);
+
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      toast.error("Số tiền hoàn không hợp lệ");
+      return;
+    }
+    if (amountNum > remaining) {
+      toast.error(
+        `Số tiền hoàn vượt quá ${remaining.toLocaleString("vi-VN")}đ còn lại của đơn`,
+      );
+      return;
+    }
+
+    setIsRefunding(true);
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${refundingOrder.id}/refund`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: amountNum,
+            reason: refundReasonInput.trim() || undefined,
+            idempotencyKey: refundKey,
+          }),
+        },
+      );
+
+      const json = await res.json();
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error?.message || "Hoàn tiền thất bại",
+        );
+
+      toast.success(json.message || "Đã hoàn tiền cho khách hàng!");
+      setRefundingOrder(null);
+      setRefundAmountInput("");
+      setRefundReasonInput("");
+      fetchOrders({ silent: true });
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setIsRefunding(false);
+    }
+  };
+
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
     toast.success("Đã sao chép vào bộ nhớ tạm!");
@@ -274,8 +373,8 @@ export default function AdminOrdersPage() {
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Theo dõi tất cả đơn hàng, xem chi tiết tài khoản bàn giao, vô hiệu
-            hóa đơn hoặc xử lý đối soát.
+            Theo dõi tất cả đơn hàng, xem chi tiết tài khoản bàn giao, hoàn tiền
+            về ví khách, vô hiệu hóa đơn hoặc xử lý đối soát.
           </p>
         </div>
 
@@ -321,33 +420,40 @@ export default function AdminOrdersPage() {
 
         {/* Filter buttons */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {["ALL", "SUCCESS", "RECONCILIATION", "FAILED", "VOIDED"].map(
-            (st) => (
-              <button
-                key={st}
-                onClick={() => {
-                  setStatusFilter(st);
-                  setPage(1);
-                  fetchOrders({ filters: { page: 1, statusFilter: st } });
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  statusFilter === st
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted text-muted-foreground hover:bg-muted/80"
-                }`}
-              >
-                {st === "ALL"
-                  ? "Tất cả"
-                  : st === "SUCCESS"
-                    ? "Thành công"
-                    : st === "RECONCILIATION"
-                      ? "Cần đối soát"
+          {[
+            "ALL",
+            "SUCCESS",
+            "RECONCILIATION",
+            "FAILED",
+            "REFUNDED",
+            "VOIDED",
+          ].map((st) => (
+            <button
+              key={st}
+              onClick={() => {
+                setStatusFilter(st);
+                setPage(1);
+                fetchOrders({ filters: { page: 1, statusFilter: st } });
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                statusFilter === st
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "bg-muted text-muted-foreground hover:bg-muted/80"
+              }`}
+            >
+              {st === "ALL"
+                ? "Tất cả"
+                : st === "SUCCESS"
+                  ? "Thành công"
+                  : st === "RECONCILIATION"
+                    ? "Cần đối soát"
+                    : st === "REFUNDED"
+                      ? "Đã hoàn tiền"
                       : st === "VOIDED"
                         ? "Đã vô hiệu"
                         : "Thất bại"}
-              </button>
-            ),
-          )}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -396,6 +502,12 @@ export default function AdminOrdersPage() {
                     <td className="py-3 px-4 font-semibold">{o.quantity}</td>
                     <td className="py-3 px-4 font-bold">
                       {Number(o.totalAmount).toLocaleString("vi-VN")}đ
+                      {Number(o.refundedAmount || 0) > 0 && (
+                        <span className="block text-[10px] font-semibold text-violet-600">
+                          Đã hoàn{" "}
+                          {Number(o.refundedAmount).toLocaleString("vi-VN")}đ
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-muted-foreground">
                       {Number(o.supplierCost).toLocaleString("vi-VN")}đ
@@ -418,9 +530,11 @@ export default function AdminOrdersPage() {
                         className={`text-[10px] ${
                           o.status === "RECONCILIATION"
                             ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold border-amber-500/30"
-                            : o.status === "VOIDED"
-                              ? "text-muted-foreground line-through"
-                              : ""
+                            : o.status === "REFUNDED"
+                              ? "bg-violet-500/15 text-violet-600 dark:text-violet-400 font-bold border-violet-500/30"
+                              : o.status === "VOIDED"
+                                ? "text-muted-foreground line-through"
+                                : ""
                         }`}
                       >
                         {o.status}
@@ -451,6 +565,21 @@ export default function AdminOrdersPage() {
                             className="h-7 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white px-2.5"
                           >
                             Đối soát
+                          </Button>
+                        )}
+
+                        {/* Refund Button. Only settled money can go back and the
+                            API rejects everything else, so the action is hidden
+                            instead of failing after the click. */}
+                        {canRefund(o) && (
+                          <Button
+                            size="sm"
+                            onClick={() => openRefundDialog(o)}
+                            className="h-7 text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white px-2.5"
+                            title="Hoàn tiền vào ví cho khách"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                            Hoàn tiền
                           </Button>
                         )}
 
@@ -591,6 +720,28 @@ export default function AdminOrdersPage() {
                     </span>
                   </div>
                 </div>
+
+                {Number(orderDetail.refundedAmount || 0) > 0 && (
+                  <div className="rounded-xl border border-violet-500/20 bg-violet-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="font-bold text-violet-700 dark:text-violet-400 flex items-center gap-1.5">
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Đã hoàn cho khách
+                    </span>
+                    <span className="font-black text-violet-700 dark:text-violet-400">
+                      {Number(orderDetail.refundedAmount).toLocaleString(
+                        "vi-VN",
+                      )}
+                      đ
+                      <span className="font-medium text-[10px] text-muted-foreground">
+                        {" "}/{" "}
+                        {Number(orderDetail.capturedAmount).toLocaleString(
+                          "vi-VN",
+                        )}
+                        đ đã chốt
+                      </span>
+                    </span>
+                  </div>
+                )}
 
                 {/* Customer and Supplier Info */}
                 <div className="rounded-xl border p-3.5 bg-card space-y-2 text-xs">
@@ -804,7 +955,17 @@ export default function AdminOrdersPage() {
               </div>
             )}
 
-            <DialogFooter>
+            <DialogFooter className="flex flex-col sm:flex-row gap-2">
+              {orderDetail && canRefund(orderDetail) && (
+                <Button
+                  size="sm"
+                  onClick={() => openRefundDialog(orderDetail)}
+                  className="text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white"
+                >
+                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                  Hoàn tiền cho khách
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -973,6 +1134,123 @@ export default function AdminOrdersPage() {
                 Chốt tiền & Giao tài khoản
               </Button>
             </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Refund Dialog */}
+      {refundingOrder && (
+        <Dialog open={true} onOpenChange={() => setRefundingOrder(null)}>
+          <DialogContent className="sm:max-w-lg w-[90vw]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-violet-600 flex items-center gap-2">
+                <RotateCcw className="h-5 w-5" />
+                Hoàn tiền cho khách: {refundingOrder.orderCode}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Tiền hoàn được cộng ngay vào ví khách hàng và ghi vào sổ cái ví.
+                Thao tác này không thu hồi được từ màn hình này, và bấm xác nhận
+                lần hai sẽ không hoàn thêm.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form
+              onSubmit={handleRefundOrder}
+              className="space-y-3.5 py-2 text-xs"
+            >
+              <div className="rounded-xl bg-violet-500/10 border border-violet-500/20 p-3 space-y-1">
+                <div>
+                  Khách hàng: <strong>{refundingOrder.customerEmail}</strong>
+                </div>
+                <div>
+                  Sản phẩm: <strong>{refundingOrder.productName}</strong>
+                </div>
+                <div>
+                  Đã chốt tiền:{" "}
+                  <strong>
+                    {Number(refundingOrder.capturedAmount || 0).toLocaleString(
+                      "vi-VN",
+                    )}
+                    đ
+                  </strong>
+                </div>
+                <div>
+                  Đã hoàn trước đó:{" "}
+                  <strong>
+                    {Number(refundingOrder.refundedAmount || 0).toLocaleString(
+                      "vi-VN",
+                    )}
+                    đ
+                  </strong>
+                </div>
+                <div>
+                  Còn hoàn được:{" "}
+                  <strong className="text-violet-700 dark:text-violet-400">
+                    {refundableAmount(refundingOrder).toLocaleString("vi-VN")}đ
+                  </strong>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-muted-foreground">
+                  Số tiền hoàn (VNĐ):
+                </label>
+                <Input
+                  type="number"
+                  min="1"
+                  step="1"
+                  max={refundableAmount(refundingOrder)}
+                  value={refundAmountInput}
+                  onChange={(e) => setRefundAmountInput(e.target.value)}
+                  required
+                  className="h-9 text-sm font-bold font-mono"
+                />
+                <span className="text-[10px] text-muted-foreground">
+                  Mặc định bằng toàn bộ số còn lại. Nhập số nhỏ hơn để hoàn một
+                  phần; đơn chỉ chuyển sang REFUNDED khi hoàn đủ.
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-muted-foreground">
+                  Lý do hoàn tiền:
+                </label>
+                <Textarea
+                  rows={2}
+                  value={refundReasonInput}
+                  onChange={(e) => setRefundReasonInput(e.target.value)}
+                  placeholder="Ví dụ: Nhà cung cấp báo hết hàng, khách yêu cầu hoàn tiền..."
+                  className="text-xs"
+                />
+                <span className="text-[10px] text-muted-foreground">
+                  Lý do được lưu vào sổ cái ví và lịch sử đơn hàng.
+                </span>
+              </div>
+
+              <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRefundingOrder(null)}
+                  disabled={isRefunding}
+                  className="text-xs"
+                >
+                  Hủy bỏ
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isRefunding}
+                  className="text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white"
+                >
+                  {isRefunding && (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Xác nhận hoàn tiền
+                </Button>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
       )}

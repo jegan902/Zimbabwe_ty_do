@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CACHE_KEYS } from "@/lib/cache/cache";
-import { productListCacheKey, PRODUCT_LIST_TTL_SECONDS } from "@/lib/cache/list-key";
+import {
+  productListCacheKey,
+  PRODUCT_LIST_TTL_SECONDS,
+} from "@/lib/cache/list-key";
 
 const base = { page: 1, limit: 12 };
 
@@ -19,18 +22,44 @@ describe("productListCacheKey", () => {
   });
 
   it("separates filters into distinct keys", () => {
-    const a = productListCacheKey({ ...base, categoryId: "cat1", sortBy: "price_asc" });
-    const b = productListCacheKey({ ...base, categoryId: "cat2", sortBy: "price_asc" });
-    const c = productListCacheKey({ ...base, categoryId: "cat1", sortBy: "newest" });
-    const d = productListCacheKey({ ...base, categoryId: "cat1", sortBy: "price_asc", minPrice: 100_000 });
-    const e = productListCacheKey({ ...base, categoryId: "cat1", sortBy: "price_asc", maxPrice: 300_000 });
+    const a = productListCacheKey({
+      ...base,
+      categoryId: "cat1",
+      sortBy: "price_asc",
+    });
+    const b = productListCacheKey({
+      ...base,
+      categoryId: "cat2",
+      sortBy: "price_asc",
+    });
+    const c = productListCacheKey({
+      ...base,
+      categoryId: "cat1",
+      sortBy: "newest",
+    });
+    const d = productListCacheKey({
+      ...base,
+      categoryId: "cat1",
+      sortBy: "price_asc",
+      minPrice: 100_000,
+    });
+    const e = productListCacheKey({
+      ...base,
+      categoryId: "cat1",
+      sortBy: "price_asc",
+      maxPrice: 300_000,
+    });
 
     expect(new Set([a, b, c, d, e]).size).toBe(5);
-    expect(productListCacheKey({ ...base, categoryId: "cat1", sortBy: "price_asc" })).toBe(a);
+    expect(
+      productListCacheKey({ ...base, categoryId: "cat1", sortBy: "price_asc" }),
+    ).toBe(a);
   });
 
   it("includes the page size", () => {
-    expect(productListCacheKey({ ...base, limit: 24 })).not.toBe(productListCacheKey(base));
+    expect(productListCacheKey({ ...base, limit: 24 })).not.toBe(
+      productListCacheKey(base),
+    );
   });
 
   it("never caches deeper pages", () => {

@@ -19,26 +19,26 @@ nào → kiểm tra ra sao. Mọi lệnh đều chạy được trên Ubuntu 22.
 
 **Phần B — Triển khai (làm đúng thứ tự)**
 
-| Bước | Nội dung                                              | Thời gian |
-| ---- | ----------------------------------------------------- | --------- |
-| 1    | Mua tên miền + trỏ DNS                                | 15 phút   |
-| 2    | Thuê VPS + cấu hình bảo mật ban đầu                   | 45 phút   |
-| 3    | Cài Node.js 24 + công cụ build                        | 10 phút   |
-| 4    | Cài PostgreSQL 16 + tạo DB + tuning                   | 30 phút   |
-| 5    | Cài Redis 7 + cấu hình `noeviction`                   | 15 phút   |
-| 6    | Đưa mã nguồn lên server                               | 15 phút   |
-| 7    | Tạo `.env` production (sinh secret từng bước)         | 30 phút   |
-| 8    | Build → migrate → seed lần đầu                        | 30 phút   |
-| 9    | Chạy nền bằng systemd                                 | 15 phút   |
-| 10   | nginx + TLS (Let's Encrypt)                           | 30 phút   |
-| 11   | Chốt firewall + hardening                             | 15 phút   |
-| 12   | SePay tự động cộng tiền (webhook HMAC)                | 30 phút   |
-| 13   | SMTP + luồng quên mật khẩu                            | 20 phút   |
-| 14   | Smoke test từng luồng (đăng ký → nạp → mua)           | 45 phút   |
-| 15   | Uptime monitor + cảnh báo                             | 15 phút   |
-| 16   | Backup định kỳ + diễn tập restore                     | 45 phút   |
-| 17   | Bật 2FA admin + rà quyền                              | 20 phút   |
-| 18   | Go-live checklist (ký nhận)                           | 15 phút   |
+| Bước | Nội dung                                      | Thời gian |
+| ---- | --------------------------------------------- | --------- |
+| 1    | Mua tên miền + trỏ DNS                        | 15 phút   |
+| 2    | Thuê VPS + cấu hình bảo mật ban đầu           | 45 phút   |
+| 3    | Cài Node.js 24 + công cụ build                | 10 phút   |
+| 4    | Cài PostgreSQL 16 + tạo DB + tuning           | 30 phút   |
+| 5    | Cài Redis 7 + cấu hình `noeviction`           | 15 phút   |
+| 6    | Đưa mã nguồn lên server                       | 15 phút   |
+| 7    | Tạo `.env` production (sinh secret từng bước) | 30 phút   |
+| 8    | Build → migrate → seed lần đầu                | 30 phút   |
+| 9    | Chạy nền bằng systemd                         | 15 phút   |
+| 10   | nginx + TLS (Let's Encrypt)                   | 30 phút   |
+| 11   | Chốt firewall + hardening                     | 15 phút   |
+| 12   | SePay tự động cộng tiền (webhook HMAC)        | 30 phút   |
+| 13   | SMTP + luồng quên mật khẩu                    | 20 phút   |
+| 14   | Smoke test từng luồng (đăng ký → nạp → mua)   | 45 phút   |
+| 15   | Uptime monitor + cảnh báo                     | 15 phút   |
+| 16   | Backup định kỳ + diễn tập restore             | 45 phút   |
+| 17   | Bật 2FA admin + rà quyền                      | 20 phút   |
+| 18   | Go-live checklist (ký nhận)                   | 15 phút   |
 
 **Phần C — Vận hành**
 
@@ -87,11 +87,11 @@ nào → kiểm tra ra sao. Mọi lệnh đều chạy được trên Ubuntu 22.
 
 ### Mô hình chạy được / không chạy được
 
-| Mô hình                                    | Hỗ trợ          | Lý do                                                                                                                        |
-| ------------------------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1 VPS/container chạy lâu dài (khuyến nghị) | ✅              | Worker đồng bộ chạy trong process; SSE fan-out trong RAM, Redis chỉ làm cầu nối giữa các instance    |
+| Mô hình                                    | Hỗ trợ          | Lý do                                                                                                                       |
+| ------------------------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1 VPS/container chạy lâu dài (khuyến nghị) | ✅              | Worker đồng bộ chạy trong process; SSE fan-out trong RAM, Redis chỉ làm cầu nối giữa các instance                           |
 | Nhiều container sau load balancer          | ⚠️ Một phần     | Được: realtime đã qua Redis pub/sub nên mọi instance nhận được event; vẫn **chỉ 1 instance** được bật `SYNC_WORKER_ENABLED` |
-| Serverless (Vercel/Lambda)                 | ❌ Chưa phù hợp | Không giữ được timer worker, SSE trong RAM, kết nối DB pool bị đóng liên tục                                                 |
+| Serverless (Vercel/Lambda)                 | ❌ Chưa phù hợp | Không giữ được timer worker, SSE trong RAM, kết nối DB pool bị đóng liên tục                                                |
 
 > `next.config.ts` đặt `experimental.cpus: 1`: phần render của Next chạy đơn luồng. Năng lực phục vụ
 > catalog chủ yếu nằm ở **pool Postgres** và **số lõi của Postgres**, không phải số lõi của Node.
@@ -104,31 +104,31 @@ Chuẩn bị **trước** khi thuê server, vì nhiều thứ cần chờ duyệ
 
 ### A2.1 Bắt buộc
 
-| Hạng mục                          | Dùng để làm gì                                                       | Nơi mua / đăng ký (link)                                                                                                                                                                  | Giá tham khảo                                                                          |
-| --------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| **Tên miền**                      | `NEXT_PUBLIC_APP_URL`, cookie `secure`, webhook SePay, link email     | • PA Việt Nam — https://www.pavietnam.vn<br>• Tenten — https://tenten.vn<br>• Nhân Hòa — https://nhanhoa.com<br>• Namecheap — https://www.namecheap.com<br>• Cloudflare — https://www.cloudflare.com/products/registrar/ | .com ~250–400k/năm · .vn ~700k–1tr/năm (cần CMND/GPKD)                                 |
-| **VPS Linux**                     | Chạy app + Postgres + Redis trên cùng máy                            | • Vietnix — https://vietnix.vn<br>• AZDIGI — https://azdigi.com<br>• Vultr — https://www.vultr.com<br>• DigitalOcean — https://www.digitalocean.com<br>• Hetzner — https://www.hetzner.com | 2 vCPU / 4 GB / 80 GB SSD: ~250–500k/tháng (VN) hoặc ~$12–24 (quốc tế)                 |
-| **Tài khoản SePay**               | Nhận chuyển khoản, tự cộng tiền vào ví, gửi webhook                  | https://sepay.vn → https://my.sepay.vn<br>Tài liệu webhook: https://docs.sepay.vn                                                                                                          | Miễn phí mở tài khoản; phí theo gói/giao dịch của ngân hàng liên kết                   |
-| **Tài khoản ngân hàng nhận tiền** | Sinh VietQR + nhận chuyển khoản thật                                 | Bất kỳ ngân hàng có trong danh sách BIN: https://www.vietqr.io/danh-sach-ngan-hang                                                                                                         | Theo biểu phí ngân hàng                                                                |
-| **SMTP gửi mail**                 | OTP quên mật khẩu + cảnh báo vận hành                                | • Brevo (300 mail/ngày free) — https://www.brevo.com<br>• Resend — https://resend.com<br>• SendGrid — https://sendgrid.com<br>• Gmail App Password — https://myaccount.google.com/apppasswords | 0đ → ~$15/tháng                                                                        |
-| **API nhà cung cấp nguồn hàng**   | Đồng bộ catalog + mua hộ                                             | Do đối tác cung cấp trực tiếp (QuangVinh, ShopFB2027). Cần `BASE_URL` + `API_KEY`                                                                                                          | Theo hợp đồng                                                                          |
+| Hạng mục                          | Dùng để làm gì                                                    | Nơi mua / đăng ký (link)                                                                                                                                                                                                 | Giá tham khảo                                                          |
+| --------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| **Tên miền**                      | `NEXT_PUBLIC_APP_URL`, cookie `secure`, webhook SePay, link email | • PA Việt Nam — https://www.pavietnam.vn<br>• Tenten — https://tenten.vn<br>• Nhân Hòa — https://nhanhoa.com<br>• Namecheap — https://www.namecheap.com<br>• Cloudflare — https://www.cloudflare.com/products/registrar/ | .com ~250–400k/năm · .vn ~700k–1tr/năm (cần CMND/GPKD)                 |
+| **VPS Linux**                     | Chạy app + Postgres + Redis trên cùng máy                         | • Vietnix — https://vietnix.vn<br>• AZDIGI — https://azdigi.com<br>• Vultr — https://www.vultr.com<br>• DigitalOcean — https://www.digitalocean.com<br>• Hetzner — https://www.hetzner.com                               | 2 vCPU / 4 GB / 80 GB SSD: ~250–500k/tháng (VN) hoặc ~$12–24 (quốc tế) |
+| **Tài khoản SePay**               | Nhận chuyển khoản, tự cộng tiền vào ví, gửi webhook               | https://sepay.vn → https://my.sepay.vn<br>Tài liệu webhook: https://docs.sepay.vn                                                                                                                                        | Miễn phí mở tài khoản; phí theo gói/giao dịch của ngân hàng liên kết   |
+| **Tài khoản ngân hàng nhận tiền** | Sinh VietQR + nhận chuyển khoản thật                              | Bất kỳ ngân hàng có trong danh sách BIN: https://www.vietqr.io/danh-sach-ngan-hang                                                                                                                                       | Theo biểu phí ngân hàng                                                |
+| **SMTP gửi mail**                 | OTP quên mật khẩu + cảnh báo vận hành                             | • Brevo (300 mail/ngày free) — https://www.brevo.com<br>• Resend — https://resend.com<br>• SendGrid — https://sendgrid.com<br>• Gmail App Password — https://myaccount.google.com/apppasswords                           | 0đ → ~$15/tháng                                                        |
+| **API nhà cung cấp nguồn hàng**   | Đồng bộ catalog + mua hộ                                          | Do đối tác cung cấp trực tiếp (QuangVinh, ShopFB2027). Cần `BASE_URL` + `API_KEY`                                                                                                                                        | Theo hợp đồng                                                          |
 
 ### A2.2 Nên có (không bắt buộc để chạy)
 
-| Hạng mục                 | Dùng để làm gì                                             | Link                                                                                                       |
-| ------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Uptime monitor**       | Ping `/api/health` mỗi 1–5 phút, báo Telegram/Email khi 503 | • UptimeRobot — https://uptimerobot.com<br>• Better Stack — https://betterstack.com/uptime                  |
-| **Nơi lưu backup ngoài** | Bản backup không nằm cùng VPS (VPS chết là mất hết)        | • Cloudflare R2 — https://developers.cloudflare.com/r2/<br>• Backblaze B2 — https://www.backblaze.com/cloud-storage<br>• rclone — https://rclone.org |
-| **Git remote private**   | Kéo code lên server bằng deploy key                        | https://github.com (repo private) — deploy key: https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys |
-| **Ứng dụng TOTP**        | Bật 2FA cho admin                                          | Google Authenticator / Authy / 1Password                                                                   |
+| Hạng mục                 | Dùng để làm gì                                              | Link                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Uptime monitor**       | Ping `/api/health` mỗi 1–5 phút, báo Telegram/Email khi 503 | • UptimeRobot — https://uptimerobot.com<br>• Better Stack — https://betterstack.com/uptime                                                           |
+| **Nơi lưu backup ngoài** | Bản backup không nằm cùng VPS (VPS chết là mất hết)         | • Cloudflare R2 — https://developers.cloudflare.com/r2/<br>• Backblaze B2 — https://www.backblaze.com/cloud-storage<br>• rclone — https://rclone.org |
+| **Git remote private**   | Kéo code lên server bằng deploy key                         | https://github.com (repo private) — deploy key: https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys         |
+| **Ứng dụng TOTP**        | Bật 2FA cho admin                                           | Google Authenticator / Authy / 1Password                                                                                                             |
 
 ### A2.3 Chọn cấu hình VPS theo quy mô
 
-| Quy mô               | App                     | Postgres                             | Redis              |
-| -------------------- | ----------------------- | ------------------------------------ | ------------------ |
-| < 200 khách/ngày     | 2 vCPU / 2 GB           | 2 vCPU / 2 GB, `max_connections=100` | 256 MB             |
-| ~1.000 khách/ngày    | 2 vCPU / 4 GB           | 2 vCPU / 4 GB                        | 512 MB             |
-| Bán lẻ đồng thời cao | 2+ instance (xem C4)    | 4 vCPU / 8 GB + PITR                 | 1 GB, `noeviction` |
+| Quy mô               | App                  | Postgres                             | Redis              |
+| -------------------- | -------------------- | ------------------------------------ | ------------------ |
+| < 200 khách/ngày     | 2 vCPU / 2 GB        | 2 vCPU / 2 GB, `max_connections=100` | 256 MB             |
+| ~1.000 khách/ngày    | 2 vCPU / 4 GB        | 2 vCPU / 4 GB                        | 512 MB             |
+| Bán lẻ đồng thời cao | 2+ instance (xem C4) | 4 vCPU / 8 GB + PITR                 | 1 GB, `noeviction` |
 
 Ổ đĩa: 20 GB+ cho app + log; Postgres tách volume riêng, dung lượng ≥ 3× dữ liệu dự kiến.
 
@@ -142,25 +142,25 @@ Chuẩn bị **trước** khi thuê server, vì nhiều thứ cần chờ duyệ
 Copy bảng này ra một file ngoài repo (hoặc password manager) và điền **trước** khi làm Bước 7.
 Đây chính là nguyên liệu của `.env` — thiếu dòng nào là hỏng luồng tương ứng.
 
-| #   | Thông tin                      | Lấy ở đâu                                        | Giá trị của bạn |
-| --- | ------------------------------ | ------------------------------------------------ | --------------- |
-| 1   | Domain chính                   | Nhà đăng ký tên miền                             | `________________` |
-| 2   | IP công khai của VPS           | Trang quản trị VPS                               | `________________` |
-| 3   | User SSH quản trị              | Tự đặt (Bước 2) — **không dùng root**            | `________________` |
-| 4   | Mật khẩu DB `shop_app`         | Tự sinh (Bước 4)                                 | `________________` |
-| 5   | Mật khẩu Redis                 | Tự sinh (Bước 5)                                 | `________________` |
-| 6   | `SESSION_SECRET`               | `openssl rand -base64 48` (Bước 7)               | `________________` |
-| 7   | `ENCRYPTION_KEY`               | `openssl rand -hex 32` (Bước 7) — **đúng 64 hex** | `________________` |
-| 8   | `ARGON2_SECRET`                | `openssl rand -base64 32` (Bước 7) — **đặt 1 lần** | `________________` |
-| 9   | `SEPAY_WEBHOOK_SECRET`         | Dashboard SePay → Webhook (Bước 12)              | `________________` |
-| 10  | Mã BIN ngân hàng               | https://www.vietqr.io/danh-sach-ngan-hang         | `________________` |
-| 11  | Số tài khoản nhận tiền         | App ngân hàng                                    | `________________` |
-| 12  | Tên chủ tài khoản (không dấu)  | App ngân hàng                                    | `________________` |
-| 13  | SMTP host/port/user/pass/from  | Nhà cung cấp SMTP (Bước 13)                      | `________________` |
-| 14  | Email admin nhận cảnh báo      | Email thật của bạn                               | `________________` |
-| 15  | `ADMIN_EMAIL` + `ADMIN_PASSWORD` | Tự đặt (mật khẩu mạnh ≥ 16 ký tự)              | `________________` |
-| 16  | `BASE_URL` + `API_KEY` NCC     | Hợp đồng với đối tác nguồn hàng                  | `________________` |
-| 17  | Repo URL (private)             | GitHub/GitLab                                    | `________________` |
+| #   | Thông tin                        | Lấy ở đâu                                          | Giá trị của bạn    |
+| --- | -------------------------------- | -------------------------------------------------- | ------------------ |
+| 1   | Domain chính                     | Nhà đăng ký tên miền                               | `________________` |
+| 2   | IP công khai của VPS             | Trang quản trị VPS                                 | `________________` |
+| 3   | User SSH quản trị                | Tự đặt (Bước 2) — **không dùng root**              | `________________` |
+| 4   | Mật khẩu DB `shop_app`           | Tự sinh (Bước 4)                                   | `________________` |
+| 5   | Mật khẩu Redis                   | Tự sinh (Bước 5)                                   | `________________` |
+| 6   | `SESSION_SECRET`                 | `openssl rand -base64 48` (Bước 7)                 | `________________` |
+| 7   | `ENCRYPTION_KEY`                 | `openssl rand -hex 32` (Bước 7) — **đúng 64 hex**  | `________________` |
+| 8   | `ARGON2_SECRET`                  | `openssl rand -base64 32` (Bước 7) — **đặt 1 lần** | `________________` |
+| 9   | `SEPAY_WEBHOOK_SECRET`           | Dashboard SePay → Webhook (Bước 12)                | `________________` |
+| 10  | Mã BIN ngân hàng                 | https://www.vietqr.io/danh-sach-ngan-hang          | `________________` |
+| 11  | Số tài khoản nhận tiền           | App ngân hàng                                      | `________________` |
+| 12  | Tên chủ tài khoản (không dấu)    | App ngân hàng                                      | `________________` |
+| 13  | SMTP host/port/user/pass/from    | Nhà cung cấp SMTP (Bước 13)                        | `________________` |
+| 14  | Email admin nhận cảnh báo        | Email thật của bạn                                 | `________________` |
+| 15  | `ADMIN_EMAIL` + `ADMIN_PASSWORD` | Tự đặt (mật khẩu mạnh ≥ 16 ký tự)                  | `________________` |
+| 16  | `BASE_URL` + `API_KEY` NCC       | Hợp đồng với đối tác nguồn hàng                    | `________________` |
+| 17  | Repo URL (private)               | GitHub/GitLab                                      | `________________` |
 
 **Quy tắc an toàn (làm ngay từ đầu, không sửa sau):**
 
@@ -175,19 +175,19 @@ Copy bảng này ra một file ngoài repo (hoặc password manager) và điền
 
 Bảng ngắn để đối chiếu nhanh khi làm Bước 7 (bảng đầy đủ ở [C2](#c2-tham-chiếu-đầy-đủ-biến-môi-trường)).
 
-| Biến                  | Sinh / lấy bằng                                         | Thiếu thì sao                                    |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------ |
-| `NODE_ENV`            | Cố định `production`                                    | Cookie `secure` tắt, log debug lộ ra             |
-| `DATABASE_URL`        | Từ Bước 4                                               | App không khởi động được (503 DB)                |
-| `REDIS_URL`           | Từ Bước 5                                               | 503 `RATE_LIMIT_UNAVAILABLE` — không đăng nhập được |
-| `SESSION_SECRET`      | `openssl rand -base64 48`                               | Chặn đăng nhập (fail-closed)                     |
-| `ENCRYPTION_KEY`      | `openssl rand -hex 32`                                  | Chạy được nhưng suy khoá từ session → rủi ro mất dữ liệu |
-| `NEXT_PUBLIC_APP_URL` | `https://<domain>` (không `/` cuối)                     | Link email + QR sai                              |
-| `SEPAY_WEBHOOK_SECRET`| Dashboard SePay                                         | Webhook trả 503, **không cộng tiền**             |
-| `VIETQR_BANK_*`       | BIN + số TK + tên chủ TK                                | QR sai ngân hàng / sai người nhận                |
-| `SMTP_*`              | Nhà cung cấp SMTP                                       | Khách không đặt lại được mật khẩu                |
-| `ADMIN_EMAIL/PASSWORD`| Tự đặt, chỉ dùng lúc seed                               | Seed bỏ qua bước tạo admin                       |
-| `SUPPLIER_*_API_KEY`  | Hợp đồng NCC                                            | Catalog rỗng, không mua được                     |
+| Biến                   | Sinh / lấy bằng                     | Thiếu thì sao                                            |
+| ---------------------- | ----------------------------------- | -------------------------------------------------------- |
+| `NODE_ENV`             | Cố định `production`                | Cookie `secure` tắt, log debug lộ ra                     |
+| `DATABASE_URL`         | Từ Bước 4                           | App không khởi động được (503 DB)                        |
+| `REDIS_URL`            | Từ Bước 5                           | 503 `RATE_LIMIT_UNAVAILABLE` — không đăng nhập được      |
+| `SESSION_SECRET`       | `openssl rand -base64 48`           | Chặn đăng nhập (fail-closed)                             |
+| `ENCRYPTION_KEY`       | `openssl rand -hex 32`              | Chạy được nhưng suy khoá từ session → rủi ro mất dữ liệu |
+| `NEXT_PUBLIC_APP_URL`  | `https://<domain>` (không `/` cuối) | Link email + QR sai                                      |
+| `SEPAY_WEBHOOK_SECRET` | Dashboard SePay                     | Webhook trả 503, **không cộng tiền**                     |
+| `VIETQR_BANK_*`        | BIN + số TK + tên chủ TK            | QR sai ngân hàng / sai người nhận                        |
+| `SMTP_*`               | Nhà cung cấp SMTP                   | Khách không đặt lại được mật khẩu                        |
+| `ADMIN_EMAIL/PASSWORD` | Tự đặt, chỉ dùng lúc seed           | Seed bỏ qua bước tạo admin                               |
+| `SUPPLIER_*_API_KEY`   | Hợp đồng NCC                        | Catalog rỗng, không mua được                             |
 
 ---
 
@@ -203,10 +203,10 @@ Mua ở một trong các nơi ở mục A2.1. Chỉ cần **1 domain** (không c
 
 Sau khi có IP VPS (Bước 2 — có thể mua VPS trước rồi làm bước này), vào phần quản lý DNS:
 
-| Loại | Tên (host) | Giá trị          | TTL  |
-| ---- | ---------- | ---------------- | ---- |
-| A    | `@`        | `<IP VPS>`       | 300  |
-| A    | `www`      | `<IP VPS>`       | 300  |
+| Loại | Tên (host) | Giá trị    | TTL |
+| ---- | ---------- | ---------- | --- |
+| A    | `@`        | `<IP VPS>` | 300 |
+| A    | `www`      | `<IP VPS>` | 300 |
 
 - TTL để **300** trong lúc triển khai (đổi nhanh khi sai), sau khi chạy ổn mới nâng 3600.
 - Nếu dùng **Cloudflare**: bật proxy (đám mây cam) thì **phải** đặt `TRUST_PROXY=true` và chắc chắn
@@ -720,13 +720,13 @@ grep NEXT_PUBLIC_APP_URL .env
 
 **Bẫy thường gặp:**
 
-| Lỗi                                | Hậu quả                                       |
-| ---------------------------------- | --------------------------------------------- |
-| `TRUST_PROXY=true` khi **không** có proxy ghi `X-Forwarded-For` | Khách tự giả IP để né rate limit |
-| `NEXT_PUBLIC_APP_URL` sai/`localhost` | Link email + QR thanh toán trỏ sai        |
-| `DATABASE_URL` dùng `localhost`    | Node có thể resolve `::1` → `P1001` khi Postgres chỉ listen IPv4; dùng `127.0.0.1` |
-| Mật khẩu có `@ : / ? # %`          | Phải percent-encode trong URL → nên dùng hex  |
-| `NODE_ENV` thiếu                   | Cookie `secure` tắt, đăng nhập qua HTTPS không lưu phiên |
+| Lỗi                                                             | Hậu quả                                                                            |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `TRUST_PROXY=true` khi **không** có proxy ghi `X-Forwarded-For` | Khách tự giả IP để né rate limit                                                   |
+| `NEXT_PUBLIC_APP_URL` sai/`localhost`                           | Link email + QR thanh toán trỏ sai                                                 |
+| `DATABASE_URL` dùng `localhost`                                 | Node có thể resolve `::1` → `P1001` khi Postgres chỉ listen IPv4; dùng `127.0.0.1` |
+| Mật khẩu có `@ : / ? # %`                                       | Phải percent-encode trong URL → nên dùng hex                                       |
+| `NODE_ENV` thiếu                                                | Cookie `secure` tắt, đăng nhập qua HTTPS không lưu phiên                           |
 
 ---
 
@@ -1046,14 +1046,14 @@ Tài liệu: https://docs.sepay.vn · Xác thực webhook (HMAC): https://develo
 
 Dashboard SePay → **Webhooks → Thêm webhook**:
 
-| Trường            | Giá trị                                                |
-| ----------------- | ------------------------------------------------------ |
-| URL nhận          | `https://shop.example.com/api/webhooks/payment`         |
-| Phương thức       | `POST`                                                  |
-| Kiểu xác thực     | **HMAC-SHA256** (khuyến nghị)                           |
-| Secret            | Sinh trong dashboard → copy ngay (chỉ hiện 1 lần)        |
-| Sự kiện           | Giao dịch **tiền vào** (inbound)                        |
-| Định dạng dữ liệu | JSON                                                    |
+| Trường            | Giá trị                                           |
+| ----------------- | ------------------------------------------------- |
+| URL nhận          | `https://shop.example.com/api/webhooks/payment`   |
+| Phương thức       | `POST`                                            |
+| Kiểu xác thực     | **HMAC-SHA256** (khuyến nghị)                     |
+| Secret            | Sinh trong dashboard → copy ngay (chỉ hiện 1 lần) |
+| Sự kiện           | Giao dịch **tiền vào** (inbound)                  |
+| Định dạng dữ liệu | JSON                                              |
 
 > SePay gửi `X-SePay-Signature: sha256=<hex>` + `X-SePay-Timestamp` (Unix giây) và ký trên
 > `timestamp + "." + raw_body`. Code trong repo đã làm đúng công thức này — **không** chọn
@@ -1078,32 +1078,32 @@ Thiếu **cả** `SEPAY_WEBHOOK_SECRET` và `SEPAY_API_KEY` → webhook trả **
 
 [payment.service.ts](src/lib/services/payment.service.ts) + [route.ts](src/app/api/webhooks/payment/route.ts):
 
-| Trường / header            | Code dùng thế nào                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `x-sepay-signature`        | Chữ ký HMAC, bắt buộc khi dùng `SEPAY_WEBHOOK_SECRET`                              |
-| `x-sepay-timestamp`        | Ghép vào chuỗi ký: `sha256=HMAC_SHA256(secret, timestamp + "." + rawBody)`         |
-| `Authorization: Apikey …`  | Đường dự phòng khi xác thực bằng API Key                                           |
-| `id`                       | `webhookId` — khoá chống xử lý trùng (`@@unique(gatewayName, webhookId)`)          |
-| `transferType`             | Phải là `"in"`; khác `in` → bỏ qua (tiền ra)                                       |
-| `transferAmount` / `amount`| Số tiền **thực nhận** được cộng vào ví                                             |
-| `code`                     | Dùng trực tiếp nếu khớp `^NAP[A-Z0-9]{6}$`                                         |
-| `content` / `description`  | Nếu không có `code`, code tìm `NAP[A-Z0-9]{6}` trong nội dung chuyển khoản           |
+| Trường / header             | Code dùng thế nào                                                          |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `x-sepay-signature`         | Chữ ký HMAC, bắt buộc khi dùng `SEPAY_WEBHOOK_SECRET`                      |
+| `x-sepay-timestamp`         | Ghép vào chuỗi ký: `sha256=HMAC_SHA256(secret, timestamp + "." + rawBody)` |
+| `Authorization: Apikey …`   | Đường dự phòng khi xác thực bằng API Key                                   |
+| `id`                        | `webhookId` — khoá chống xử lý trùng (`@@unique(gatewayName, webhookId)`)  |
+| `transferType`              | Phải là `"in"`; khác `in` → bỏ qua (tiền ra)                               |
+| `transferAmount` / `amount` | Số tiền **thực nhận** được cộng vào ví                                     |
+| `code`                      | Dùng trực tiếp nếu khớp `^NAP[A-Z0-9]{6}$`                                 |
+| `content` / `description`   | Nếu không có `code`, code tìm `NAP[A-Z0-9]{6}` trong nội dung chuyển khoản |
 
 Nếu SePay của bạn ký theo biến thể khác (JSON đã stringify thay vì raw body), code đã chấp nhận cả hai
 biến thể — nhưng **độ lệch timestamp** hoặc secret sai vẫn trả `401`.
 
 ### 12.4 Nghiệp vụ tiền — biết trước khi mở bán
 
-| Tình huống                              | Hệ thống làm gì                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------- |
-| Mã nạp tiền                             | `NAP` + 6 ký tự, bỏ ký tự dễ nhầm `I O 0 1` (vd `NAP7K2QX9`)                     |
-| Hạn của lệnh nạp                        | **5 phút** (`expiresAt`); hết hạn → `EXPIRED`                                    |
-| Chuyển **muộn** sau khi hết hạn          | Vẫn cộng đúng số tiền thực nhận + ghi log cảnh báo (không mất tiền của khách)     |
-| Chuyển **sai số tiền**                   | Vẫn cộng số thực nhận, webhook đánh dấu `PROCESSED_AMOUNT_MISMATCH` + gửi cảnh báo admin |
-| SePay gửi lại cùng webhook               | Bỏ qua (idempotent theo `webhookId` + conditional update), không cộng 2 lần       |
-| Nội dung **không có mã NAP**             | `IGNORED`, không cộng ví — tiền vẫn vào tài khoản, phải xử lý tay                 |
-| Mã NAP không tồn tại                     | `IGNORED` + ghi `error` để admin tra                                            |
-| Cộng ví xong                            | Phát SSE `wallet.updated` → ví trên trình duyệt tự cập nhật                       |
+| Tình huống                      | Hệ thống làm gì                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| Mã nạp tiền                     | `NAP` + 6 ký tự, bỏ ký tự dễ nhầm `I O 0 1` (vd `NAP7K2QX9`)                             |
+| Hạn của lệnh nạp                | **5 phút** (`expiresAt`); hết hạn → `EXPIRED`                                            |
+| Chuyển **muộn** sau khi hết hạn | Vẫn cộng đúng số tiền thực nhận + ghi log cảnh báo (không mất tiền của khách)            |
+| Chuyển **sai số tiền**          | Vẫn cộng số thực nhận, webhook đánh dấu `PROCESSED_AMOUNT_MISMATCH` + gửi cảnh báo admin |
+| SePay gửi lại cùng webhook      | Bỏ qua (idempotent theo `webhookId` + conditional update), không cộng 2 lần              |
+| Nội dung **không có mã NAP**    | `IGNORED`, không cộng ví — tiền vẫn vào tài khoản, phải xử lý tay                        |
+| Mã NAP không tồn tại            | `IGNORED` + ghi `error` để admin tra                                                     |
+| Cộng ví xong                    | Phát SSE `wallet.updated` → ví trên trình duyệt tự cập nhật                              |
 
 ### 12.5 Kiểm thử
 
@@ -1149,14 +1149,14 @@ sudo tail -n 50 /var/log/nginx/access.log | grep webhooks/payment
 sudo journalctl -u digishop --since "30 min ago" --no-pager | grep -i -E 'sepay|webhook|NAP'
 ```
 
-| Triệu chứng                 | Nguyên nhân                                                    | Cách sửa                                                |
-| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
-| `401`                       | Secret sai, ký sai biến thể, timestamp lệch giờ server         | Kiểm tra lại secret; đảm bảo NTP đồng bộ (`timedatectl`) |
-| `503`                       | Thiếu cả `SEPAY_WEBHOOK_SECRET` và `SEPAY_API_KEY`              | Điền secret → restart                                   |
-| `200` nhưng webhook `IGNORED` | Nội dung chuyển khoản thiếu/không đúng mã `NAP...`            | Nhắc khách ghi đúng nội dung; xử lý tay giao dịch đó    |
-| `200`, webhook `PENDING`    | Lỗi DB giữa transaction                                        | Xem log lỗi, webhook sẽ được SePay gửi lại              |
-| Không thấy request nào      | URL/HTTPS sai, tài khoản ngân hàng chưa bật đọc số dư          | Sửa trong dashboard SePay, gửi lại webhook thử          |
-| Ví tăng sai do chuyển lệch  | Khách chuyển khác số tiền                                      | Webhook `PROCESSED_AMOUNT_MISMATCH` + email cảnh báo     |
+| Triệu chứng                   | Nguyên nhân                                            | Cách sửa                                                 |
+| ----------------------------- | ------------------------------------------------------ | -------------------------------------------------------- |
+| `401`                         | Secret sai, ký sai biến thể, timestamp lệch giờ server | Kiểm tra lại secret; đảm bảo NTP đồng bộ (`timedatectl`) |
+| `503`                         | Thiếu cả `SEPAY_WEBHOOK_SECRET` và `SEPAY_API_KEY`     | Điền secret → restart                                    |
+| `200` nhưng webhook `IGNORED` | Nội dung chuyển khoản thiếu/không đúng mã `NAP...`     | Nhắc khách ghi đúng nội dung; xử lý tay giao dịch đó     |
+| `200`, webhook `PENDING`      | Lỗi DB giữa transaction                                | Xem log lỗi, webhook sẽ được SePay gửi lại               |
+| Không thấy request nào        | URL/HTTPS sai, tài khoản ngân hàng chưa bật đọc số dư  | Sửa trong dashboard SePay, gửi lại webhook thử           |
+| Ví tăng sai do chuyển lệch    | Khách chuyển khác số tiền                              | Webhook `PROCESSED_AMOUNT_MISMATCH` + email cảnh báo     |
 
 **Đường dự phòng khi SePay sập:** admin vào `/admin/deposits` → chọn giao dịch → **xác nhận thủ công**
 (`POST /api/admin/deposits/:id/manual-verify`, đối chiếu sao kê). Lệnh này cộng ví bằng transaction +
@@ -1171,11 +1171,11 @@ Thiếu SMTP: ở production OTP **chỉ ghi log lỗi** (không bao giờ trả
 
 ### 13.1 Chọn nhà cung cấp
 
-| Nhà cung cấp | Link                                   | Ghi chú                                             |
-| ------------ | -------------------------------------- | --------------------------------------------------- |
-| Brevo        | https://www.brevo.com                  | 300 mail/ngày miễn phí, dễ dùng, có SMTP relay      |
-| Resend       | https://resend.com                     | Cần verify domain, API/SMTP                         |
-| SendGrid     | https://sendgrid.com                   | Có free tier, uy tín                                |
+| Nhà cung cấp | Link                                      | Ghi chú                                                                 |
+| ------------ | ----------------------------------------- | ----------------------------------------------------------------------- |
+| Brevo        | https://www.brevo.com                     | 300 mail/ngày miễn phí, dễ dùng, có SMTP relay                          |
+| Resend       | https://resend.com                        | Cần verify domain, API/SMTP                                             |
+| SendGrid     | https://sendgrid.com                      | Có free tier, uy tín                                                    |
 | Gmail        | https://myaccount.google.com/apppasswords | Chỉ để test; dễ bị chặn/giới hạn, **không** nên dùng production lâu dài |
 
 ### 13.2 Lấy thông số SMTP (ví dụ Brevo)
@@ -1246,15 +1246,15 @@ curl -s -o /dev/null -w "old    %{http_code}\n"   $BASE/products      # phải 3
 curl -s                $BASE/api/health | head -c 500
 ```
 
-| Kiểm tra                       | Kỳ vọng                                                        |
-| ------------------------------ | -------------------------------------------------------------- |
-| `/api/health`                  | `200`, `"status":"ok"`                                         |
-| `checks.database.ok`           | `true`                                                          |
-| `checks.redis.ok`              | `true`                                                          |
-| `checks.syncWorker.ok`         | `true` (sau 60s đầu; `ageSeconds` < `staleAfterSeconds`)        |
-| `checks.catalog.suppliersWithLastError` | `0`                                                    |
-| `/products`                    | `308` redirect về `/`                                           |
-| `/products/<slug>`             | `200`, hiện chi tiết + nút mua                                  |
+| Kiểm tra                                | Kỳ vọng                                                  |
+| --------------------------------------- | -------------------------------------------------------- |
+| `/api/health`                           | `200`, `"status":"ok"`                                   |
+| `checks.database.ok`                    | `true`                                                   |
+| `checks.redis.ok`                       | `true`                                                   |
+| `checks.syncWorker.ok`                  | `true` (sau 60s đầu; `ageSeconds` < `staleAfterSeconds`) |
+| `checks.catalog.suppliersWithLastError` | `0`                                                      |
+| `/products`                             | `308` redirect về `/`                                    |
+| `/products/<slug>`                      | `200`, hiện chi tiết + nút mua                           |
 
 ### 14.2 Tài khoản & phiên
 
@@ -1288,11 +1288,11 @@ Nếu webhook trả 503 / ví không tăng:
 sudo journalctl -u digishop -n 100 --no-pager | grep -i -E 'webhook|sepay|signature|hmac'
 ```
 
-| Triệu chứng                    | Nguyên nhân                              |
-| ------------------------------ | ---------------------------------------- |
-| 503                            | thiếu `SEPAY_WEBHOOK_SECRET` **và** `SEPAY_API_KEY` |
-| 401                            | secret sai / SePay ký kiểu khác          |
-| 200 nhưng không cộng           | nội dung chuyển khoản không khớp mã `NAP...`, hoặc số TK không khớp |
+| Triệu chứng          | Nguyên nhân                                                         |
+| -------------------- | ------------------------------------------------------------------- |
+| 503                  | thiếu `SEPAY_WEBHOOK_SECRET` **và** `SEPAY_API_KEY`                 |
+| 401                  | secret sai / SePay ký kiểu khác                                     |
+| 200 nhưng không cộng | nội dung chuyển khoản không khớp mã `NAP...`, hoặc số TK không khớp |
 
 ### 14.6 Mua hàng end-to-end
 
@@ -1326,34 +1326,34 @@ Chọn một dịch vụ (miễn phí là đủ):
 - UptimeRobot — https://uptimerobot.com
 - Better Stack — https://betterstack.com/uptime
 
-| Thiết lập        | Giá trị                                                       |
-| ---------------- | ------------------------------------------------------------- |
-| URL              | `https://shop.example.com/api/health`                         |
-| Phương thức      | `GET`                                                         |
-| Chu kỳ           | 1–5 phút                                                      |
-| Điều kiện OK     | HTTP `200` và body chứa `"status":"ok"`                        |
-| Cảnh báo         | Báo sau **2 lần** liên tiếp 503 (tránh báo động giả khi deploy) |
-| Kênh nhận        | Email + Telegram/Slack                                        |
+| Thiết lập    | Giá trị                                                         |
+| ------------ | --------------------------------------------------------------- |
+| URL          | `https://shop.example.com/api/health`                           |
+| Phương thức  | `GET`                                                           |
+| Chu kỳ       | 1–5 phút                                                        |
+| Điều kiện OK | HTTP `200` và body chứa `"status":"ok"`                         |
+| Cảnh báo     | Báo sau **2 lần** liên tiếp 503 (tránh báo động giả khi deploy) |
+| Kênh nhận    | Email + Telegram/Slack                                          |
 
 ### 15.2 Ý nghĩa mã trả về
 
-| Mã    | `status`   | Nghĩa                                                                 |
-| ----- | ---------- | --------------------------------------------------------------------- |
-| `200` | `ok`       | DB + Redis + worker heartbeat + catalog đều ổn                        |
+| Mã    | `status`   | Nghĩa                                                                                   |
+| ----- | ---------- | --------------------------------------------------------------------------------------- |
+| `200` | `ok`       | DB + Redis + worker heartbeat + catalog đều ổn                                          |
 | `503` | `degraded` | DB/Redis sống nhưng catalog lỗi (`suppliersWithLastError > 0`) hoặc worker heartbeat cũ |
-| `503` | `error`    | DB hoặc Redis không kết nối được — shop không phục vụ được            |
+| `503` | `error`    | DB hoặc Redis không kết nối được — shop không phục vụ được                              |
 
 Body không lộ tên NCC/số dư/lỗi chi tiết (endpoint công khai) — chỉ số liệu tổng hợp.
 
 ### 15.3 Giám sát bổ sung nên có
 
-| Thứ cần theo dõi        | Cách làm                                                              |
-| ----------------------- | --------------------------------------------------------------------- |
-| Dung lượng đĩa          | `df -h` hằng ngày; alert khi > 80% (log Postgres phình rất nhanh)      |
-| RAM/CPU                 | `htop` hoặc agent của nhà cung cấp VPS                                |
-| Redis sống              | Đã nằm trong `/api/health`                                            |
-| Backup chạy được        | Kiểm tra file mới nhất trong `/var/backups/digishop` mỗi sáng         |
-| Chứng chỉ TLS           | `certbot.timer` tự gia hạn; vẫn nên có monitor HTTPS (UptimeRobot báo khi cert hết hạn) |
+| Thứ cần theo dõi | Cách làm                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| Dung lượng đĩa   | `df -h` hằng ngày; alert khi > 80% (log Postgres phình rất nhanh)                       |
+| RAM/CPU          | `htop` hoặc agent của nhà cung cấp VPS                                                  |
+| Redis sống       | Đã nằm trong `/api/health`                                                              |
+| Backup chạy được | Kiểm tra file mới nhất trong `/var/backups/digishop` mỗi sáng                           |
+| Chứng chỉ TLS    | `certbot.timer` tự gia hạn; vẫn nên có monitor HTTPS (UptimeRobot báo khi cert hết hạn) |
 
 ---
 
@@ -1420,13 +1420,13 @@ Ghi lại **thời điểm restore thử** và số liệu vào nhật ký vận
 
 ### 16.4 Cần backup gì
 
-| Thứ                       | Bắt buộc | Cách làm                                     |
-| ------------------------- | -------- | -------------------------------------------- |
-| PostgreSQL                | Có       | `pg_dump -Fc` (Bước 4.5)                     |
-| File `.env`               | Có       | Lưu trong password manager (KHÔNG vào git)   |
-| Mã nguồn                  | Có       | Git remote private đã là bản sao             |
-| Ảnh upload (nếu có)       | Nếu dùng | rsync/rclone thư mục upload định kỳ          |
-| Redis                     | Không    | Chỉ chứa cache/lock/queue — dựng lại được    |
+| Thứ                 | Bắt buộc | Cách làm                                   |
+| ------------------- | -------- | ------------------------------------------ |
+| PostgreSQL          | Có       | `pg_dump -Fc` (Bước 4.5)                   |
+| File `.env`         | Có       | Lưu trong password manager (KHÔNG vào git) |
+| Mã nguồn            | Có       | Git remote private đã là bản sao           |
+| Ảnh upload (nếu có) | Nếu dùng | rsync/rclone thư mục upload định kỳ        |
+| Redis               | Không    | Chỉ chứa cache/lock/queue — dựng lại được  |
 
 ---
 
@@ -1584,14 +1584,14 @@ Vì vậy: **backup trước mọi deploy** (đã nằm trong `deploy.sh`).
 
 ### C2.1 Bắt buộc — thiếu là hỏng hoặc fail-closed
 
-| Biến                  | Giá trị production                                                | Cách sinh / ghi chú                                                                                                                                                                                                                                |
-| --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`            | `production`                                                      | Bật cookie `secure`, HSTS, ẩn log debug                                                                                                                                                                                                            |
-| `DATABASE_URL`        | `postgresql://user:pass@127.0.0.1:5432/marketplace?schema=public` | Dùng `127.0.0.1`, không dùng `localhost` (IPv6 `::1` → `P1001`)                                                                                                                                                                                     |
-| `REDIS_URL`           | `redis://:MAT_KHAU@127.0.0.1:6379/0`                              | Mật khẩu chỉ chữ + số để tránh percent-encode                                                                                                                                                                                                       |
-| `SESSION_SECRET`      | chuỗi ≥ 32 ký tự                                                  | `openssl rand -base64 48`. Thiếu → chặn đăng nhập. Đổi → toàn bộ phiên cũ bị huỷ                                                                                                                                                                   |
+| Biến                  | Giá trị production                                                | Cách sinh / ghi chú                                                                                                                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`            | `production`                                                      | Bật cookie `secure`, HSTS, ẩn log debug                                                                                                                                                                                               |
+| `DATABASE_URL`        | `postgresql://user:pass@127.0.0.1:5432/marketplace?schema=public` | Dùng `127.0.0.1`, không dùng `localhost` (IPv6 `::1` → `P1001`)                                                                                                                                                                       |
+| `REDIS_URL`           | `redis://:MAT_KHAU@127.0.0.1:6379/0`                              | Mật khẩu chỉ chữ + số để tránh percent-encode                                                                                                                                                                                         |
+| `SESSION_SECRET`      | chuỗi ≥ 32 ký tự                                                  | `openssl rand -base64 48`. Thiếu → chặn đăng nhập. Đổi → toàn bộ phiên cũ bị huỷ                                                                                                                                                      |
 | `ENCRYPTION_KEY`      | đúng **64 ký tự hex**                                             | `openssl rand -hex 32`. Mã hoá credential NCC + bản sao API key. Thiếu → app vẫn chạy nhưng **suy khoá từ `SESSION_SECRET`** và log lỗi mỗi lần boot; đổi `SESSION_SECRET` khi đó sẽ mất dữ liệu đã mã hoá. **Đặt ngay từ ngày đầu.** |
-| `NEXT_PUBLIC_APP_URL` | `https://shop.example.com`                                        | Không có dấu `/` cuối. Sai → link email/QR trỏ sai                                                                                                                                                                                                 |
+| `NEXT_PUBLIC_APP_URL` | `https://shop.example.com`                                        | Không có dấu `/` cuối. Sai → link email/QR trỏ sai                                                                                                                                                                                    |
 
 ### C2.2 Thanh toán
 
@@ -1600,7 +1600,7 @@ Vì vậy: **backup trước mọi deploy** (đã nằm trong `deploy.sh`).
 | `SEPAY_WEBHOOK_SECRET`       | **Bắt buộc** để verify HMAC-SHA256. Thiếu **cả** secret và API key → webhook trả **503** và **không cộng tiền** (fail-closed) |
 | `SEPAY_API_KEY`              | Dùng khi SePay xác thực bằng API key thay vì chữ ký                                                                           |
 | `VIETQR_BANK_BIN`            | Mặc định `970422` (MBBank). Sai BIN → khách quét ra sai ngân hàng                                                             |
-| `VIETQR_BANK_ACCOUNT_NUMBER` | Số tài khoản nhận tiền. Mặc định rỗng — **phải điền**                                                                          |
+| `VIETQR_BANK_ACCOUNT_NUMBER` | Số tài khoản nhận tiền. Mặc định rỗng — **phải điền**                                                                         |
 | `VIETQR_BANK_ACCOUNT_NAME`   | Tên chủ tài khoản hiển thị trên QR                                                                                            |
 
 ### C2.3 Connection pool Postgres
@@ -1681,13 +1681,13 @@ cũng làm health check fail.
 
 ### C3.1 Tham số Postgres theo RAM
 
-| Tham số                 | 2 GB   | 4 GB    | 8 GB    |
-| ----------------------- | ------ | ------- | ------- |
-| `shared_buffers`        | 512MB  | 1GB     | 2GB     |
-| `effective_cache_size`  | 1.5GB  | 3GB     | 6GB     |
-| `work_mem`              | 8MB    | 16MB    | 32MB    |
-| `maintenance_work_mem`  | 128MB  | 256MB   | 512MB   |
-| `max_connections`       | 100    | 100–150 | 200     |
+| Tham số                | 2 GB  | 4 GB    | 8 GB  |
+| ---------------------- | ----- | ------- | ----- |
+| `shared_buffers`       | 512MB | 1GB     | 2GB   |
+| `effective_cache_size` | 1.5GB | 3GB     | 6GB   |
+| `work_mem`             | 8MB   | 16MB    | 32MB  |
+| `maintenance_work_mem` | 128MB | 256MB   | 512MB |
+| `max_connections`      | 100   | 100–150 | 200   |
 
 Thêm `timezone = 'Asia/Ho_Chi_Minh'` và `log_min_duration_statement = 500ms` để bắt truy vấn chậm.
 
@@ -1733,14 +1733,14 @@ với `pg` (test lại toàn bộ luồng tiền trên staging trước khi lên
 
 ## C4. Scale nhiều instance
 
-| Việc                | Cách làm                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| Worker đồng bộ      | Chỉ **1** instance `SYNC_WORKER_ENABLED=true`; hoặc tắt hết và chạy riêng `npm run worker:sync`      |
-| `DATABASE_POOL_MAX` | Chia nhỏ theo công thức ở C2.3                                                                       |
-| Realtime SSE        | Đa instance: event publish lên Redis channel `realtime:events`, mỗi process relay event của process khác. Redis tắt → realtime chỉ trong 1 process |
+| Việc                | Cách làm                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker đồng bộ      | Chỉ **1** instance `SYNC_WORKER_ENABLED=true`; hoặc tắt hết và chạy riêng `npm run worker:sync`                                                                                 |
+| `DATABASE_POOL_MAX` | Chia nhỏ theo công thức ở C2.3                                                                                                                                                  |
+| Realtime SSE        | Đa instance: event publish lên Redis channel `realtime:events`, mỗi process relay event của process khác. Redis tắt → realtime chỉ trong 1 process                              |
 | Bộ đếm SSE          | Trong Redis (`sse:streams:user:*`, `sse:streams:ip:*`, TTL 300s + heartbeat gia hạn) → giới hạn là thật, không nhân theo số instance. Redis chưa sẵn sàng thì tạm đếm trong RAM |
-| Migration           | Chạy 1 lần duy nhất, trước khi rollout                                                               |
-| Session             | Token HMAC tự chứa → instance nào cũng xác thực được (không cần sticky session)                      |
+| Migration           | Chạy 1 lần duy nhất, trước khi rollout                                                                                                                                          |
+| Session             | Token HMAC tự chứa → instance nào cũng xác thực được (không cần sticky session)                                                                                                 |
 
 **Cấu hình 2 instance sau nginx (ví dụ):**
 
@@ -1755,13 +1755,13 @@ với `pg` (test lại toàn bộ luồng tiền trên staging trước khi lên
 
 ## C5. Vận hành định kỳ
 
-| Chu kỳ             | Việc                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------ |
-| Hằng ngày          | Xem `/api/health`, log lỗi, số đơn kẹt (`PROCESSING`/`RECONCILIATION`), cảnh báo số dư NCC             |
-| Hằng tuần          | Kiểm tra `PaymentWebhook` chưa `processed`, đối soát tiền vào ngân hàng vs ví                          |
-| Hằng tháng         | `npm audit --omit=dev --audit-level=high`; rà user/API key không dùng; thử **restore backup**          |
-| Khi đổi secret     | Xem C6                                                                                                 |
-| Trước mùa cao điểm | Đo lại pool theo C2.3, kiểm tra index (`pg_stat_user_indexes`), bật `pg_trgm` nếu catalog lớn          |
+| Chu kỳ             | Việc                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| Hằng ngày          | Xem `/api/health`, log lỗi, số đơn kẹt (`PROCESSING`/`RECONCILIATION`), cảnh báo số dư NCC    |
+| Hằng tuần          | Kiểm tra `PaymentWebhook` chưa `processed`, đối soát tiền vào ngân hàng vs ví                 |
+| Hằng tháng         | `npm audit --omit=dev --audit-level=high`; rà user/API key không dùng; thử **restore backup** |
+| Khi đổi secret     | Xem C6                                                                                        |
+| Trước mùa cao điểm | Đo lại pool theo C2.3, kiểm tra index (`pg_stat_user_indexes`), bật `pg_trgm` nếu catalog lớn |
 
 ### C5.1 Log
 
@@ -1798,7 +1798,7 @@ from pg_stat_statements order by mean_exec_time desc limit 10;"
 | Đổi `ENCRYPTION_KEY` (đã có dữ liệu) | `OLD_ENCRYPTION_KEY=<khoá cũ> npm run db:reencrypt-secrets` (hoặc `OLD_KEY_FROM_SESSION_SECRET=true`). Bỏ bước này → sync NCC lỗi 401, partner mất quyền đọc lại key |
 | Đổi `SESSION_SECRET`                 | Hợp lệ nhưng **đăng xuất toàn bộ** người dùng (token HMAC cũ hết hiệu lực)                                                                                           |
 | Đổi `ARGON2_SECRET`                  | ❌ Không làm sau khi đã có user — mọi mật khẩu cũ không verify được                                                                                                  |
-| Đổi mật khẩu Redis                   | Sửa `requirepass` + `REDIS_URL` → `systemctl restart redis-server digishop`. Redis restart làm mất lock đang giữ (job có thể chạy lại)                                |
+| Đổi mật khẩu Redis                   | Sửa `requirepass` + `REDIS_URL` → `systemctl restart redis-server digishop`. Redis restart làm mất lock đang giữ (job có thể chạy lại)                               |
 | Admin mất thiết bị 2FA               | `npm run admin:reset-2fa -- admin@example.com` (chạy trên server, thu hồi toàn bộ session)                                                                           |
 | Nghi lộ API key partner              | Admin thu hồi/cấp lại trong `/admin/users` hoặc user tự regenerate ở `/account`                                                                                      |
 | Redis sập                            | Khôi phục Redis trước — mọi thao tác cần rate limit sẽ trả 503 cho tới khi Redis sống lại                                                                            |
@@ -1809,33 +1809,33 @@ from pg_stat_statements order by mean_exec_time desc limit 10;"
 
 ## C7. Lỗi production thường gặp
 
-| Triệu chứng                                                    | Nguyên nhân thường gặp                                                      | Cách sửa                                              |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Đăng nhập xong vẫn như khách                                   | Chạy HTTP nhưng `NODE_ENV=production` → cookie `secure` bị bỏ               | Bắt buộc HTTPS                                        |
-| `503 RATE_LIMIT_UNAVAILABLE`                                   | Redis chết / sai mật khẩu / `maxmemory-policy` evict key                    | Sửa Redis, kiểm tra `REDIS_URL`                       |
-| `503 DATABASE_BUSY`                                            | Pool cạn do `DATABASE_POOL_MAX` quá nhỏ hoặc transaction giữ connection lâu | Xem công thức C2.3, kiểm tra truy vấn chậm            |
-| Webhook trả 503, ví không tăng                                 | Thiếu `SEPAY_WEBHOOK_SECRET` / `SEPAY_API_KEY`                              | Điền secret, khởi động lại (fail-closed là cố ý)      |
-| `/api/health` 503 nhưng site vẫn chạy                          | `catalog.suppliersWithLastError > 0` hoặc worker heartbeat cũ               | Xem `/admin/sync`, chạy lại sync                      |
-| Ảnh/QR VietQR sai ngân hàng                                    | `VIETQR_BANK_BIN` / số tài khoản sai                                        | Sửa env, không cần build lại                          |
-| `PrismaClientInitializationError` / 503 `DATABASE_UNAVAILABLE` | `DATABASE_URL` sai, DB chưa lên, user thiếu quyền                           | Kết nối thử bằng đúng user đó                         |
-| SSE tự ngắt sau ~60s                                           | Proxy buffer/timeout                                                        | Bật `proxy_buffering off`, `proxy_read_timeout 3600s` |
-| Build xong vào web lỗi 500 hàng loạt                           | Quên `npm run db:migrate`                                                   | Chạy migration rồi restart                            |
-| `P2022: The column ... does not exist`                         | Bản deploy có `schema.prisma` mới nhưng thiếu migration                     | Viết migration + `npm run db:migrate`, đừng `db push` |
-| Upload kho tài khoản trả **413**                               | `client_max_body_size` của proxy nhỏ hơn 5MB                                | Đặt ≥ `6m` (Bước 10.2)                                |
-| `npm ci` lỗi `EACCES`                                          | Đã từng chạy `sudo npm`                                                     | `sudo chown -R shop:shop /srv/digishop`               |
+| Triệu chứng                                                    | Nguyên nhân thường gặp                                                      | Cách sửa                                                                               |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Đăng nhập xong vẫn như khách                                   | Chạy HTTP nhưng `NODE_ENV=production` → cookie `secure` bị bỏ               | Bắt buộc HTTPS                                                                         |
+| `503 RATE_LIMIT_UNAVAILABLE`                                   | Redis chết / sai mật khẩu / `maxmemory-policy` evict key                    | Sửa Redis, kiểm tra `REDIS_URL`                                                        |
+| `503 DATABASE_BUSY`                                            | Pool cạn do `DATABASE_POOL_MAX` quá nhỏ hoặc transaction giữ connection lâu | Xem công thức C2.3, kiểm tra truy vấn chậm                                             |
+| Webhook trả 503, ví không tăng                                 | Thiếu `SEPAY_WEBHOOK_SECRET` / `SEPAY_API_KEY`                              | Điền secret, khởi động lại (fail-closed là cố ý)                                       |
+| `/api/health` 503 nhưng site vẫn chạy                          | `catalog.suppliersWithLastError > 0` hoặc worker heartbeat cũ               | Xem `/admin/sync`, chạy lại sync                                                       |
+| Ảnh/QR VietQR sai ngân hàng                                    | `VIETQR_BANK_BIN` / số tài khoản sai                                        | Sửa env, không cần build lại                                                           |
+| `PrismaClientInitializationError` / 503 `DATABASE_UNAVAILABLE` | `DATABASE_URL` sai, DB chưa lên, user thiếu quyền                           | Kết nối thử bằng đúng user đó                                                          |
+| SSE tự ngắt sau ~60s                                           | Proxy buffer/timeout                                                        | Bật `proxy_buffering off`, `proxy_read_timeout 3600s`                                  |
+| Build xong vào web lỗi 500 hàng loạt                           | Quên `npm run db:migrate`                                                   | Chạy migration rồi restart                                                             |
+| `P2022: The column ... does not exist`                         | Bản deploy có `schema.prisma` mới nhưng thiếu migration                     | Viết migration + `npm run db:migrate`, đừng `db push`                                  |
+| Upload kho tài khoản trả **413**                               | `client_max_body_size` của proxy nhỏ hơn 5MB                                | Đặt ≥ `6m` (Bước 10.2)                                                                 |
+| `npm ci` lỗi `EACCES`                                          | Đã từng chạy `sudo npm`                                                     | `sudo chown -R shop:shop /srv/digishop`                                                |
 | Build bị `Killed` (OOM)                                        | VPS 1–2 GB, không có swap                                                   | Bật swap (Bước 2.6) hoặc build trên máy khác rồi rsync `.next` **cùng phiên bản Node** |
-| `.env` đổi nhưng app không nhận                                | systemd đọc `EnvironmentFile` lúc start                                     | `sudo systemctl restart digishop`                     |
-| App chạy nhưng port 3000 không lên                             | Service cũ còn giữ cổng                                                     | `sudo ss -lntp \| grep 3000`, `systemctl status digishop` |
+| `.env` đổi nhưng app không nhận                                | systemd đọc `EnvironmentFile` lúc start                                     | `sudo systemctl restart digishop`                                                      |
+| App chạy nhưng port 3000 không lên                             | Service cũ còn giữ cổng                                                     | `sudo ss -lntp \| grep 3000`, `systemctl status digishop`                              |
 
 ---
 
 ## C8. Tài nguyên tối thiểu
 
-| Quy mô               | App                     | Postgres                             | Redis              |
-| -------------------- | ----------------------- | ------------------------------------ | ------------------ |
-| < 200 khách/ngày     | 2 vCPU / 2 GB           | 2 vCPU / 2 GB, `max_connections=100` | 256 MB             |
-| ~1.000 khách/ngày    | 2 vCPU / 4 GB           | 2 vCPU / 4 GB                        | 512 MB             |
-| Bán lẻ đồng thời cao | 2+ instance (xem C4)    | 4 vCPU / 8 GB + PITR                 | 1 GB, `noeviction` |
+| Quy mô               | App                  | Postgres                             | Redis              |
+| -------------------- | -------------------- | ------------------------------------ | ------------------ |
+| < 200 khách/ngày     | 2 vCPU / 2 GB        | 2 vCPU / 2 GB, `max_connections=100` | 256 MB             |
+| ~1.000 khách/ngày    | 2 vCPU / 4 GB        | 2 vCPU / 4 GB                        | 512 MB             |
+| Bán lẻ đồng thời cao | 2+ instance (xem C4) | 4 vCPU / 8 GB + PITR                 | 1 GB, `noeviction` |
 
 Ổ đĩa: 20 GB+ cho app + log; Postgres tách volume riêng, dung lượng ≥ 3× dữ liệu dự kiến.
 
@@ -1855,7 +1855,7 @@ from pg_stat_statements order by mean_exec_time desc limit 10;"
    không nằm trong bundle runtime) — theo dõi bản Prisma 7.x kế tiếp.
 8. ~~**Drift migration**~~ → **đã xử lý**: migration `20261127093000_user_api_key_ip_whitelist` drop
    `username/avatar/phone` + thêm `apiKey/ipWhitelist`; `npm run db:check` trên DB dev hiện báo
-   *No difference detected*. Production dựng mới chỉ cần `npm run db:migrate`.
+   _No difference detected_. Production dựng mới chỉ cần `npm run db:migrate`.
 9. **Hoàn tiền**: admin đã có nút + API `POST /api/admin/orders/[id]/refund` (bắt buộc
    `Idempotency-Key`, hoàn một phần hoặc toàn bộ, cộng ví + ghi sổ cái + audit trong cùng transaction).
    Chưa mở luồng khách tự gửi yêu cầu hoàn tiền.

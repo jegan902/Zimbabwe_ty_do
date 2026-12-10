@@ -59,13 +59,19 @@ describe("computeRefund", () => {
 
   it("rejects a refund on an order that is already fully refunded", () => {
     expect(() =>
-      computeRefund({ ...settled, status: "REFUNDED", refundedAmount: "100000.00" }),
+      computeRefund({
+        ...settled,
+        status: "REFUNDED",
+        refundedAmount: "100000.00",
+      }),
     ).toThrow(ConflictError);
   });
 
   it("rejects statuses where the customer was never charged", () => {
     for (const status of ["PENDING", "RESERVED", "FAILED", "VOIDED"]) {
-      expect(() => computeRefund({ ...settled, status })).toThrow(ConflictError);
+      expect(() => computeRefund({ ...settled, status })).toThrow(
+        ConflictError,
+      );
     }
   });
 

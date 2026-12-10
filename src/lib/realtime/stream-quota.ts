@@ -156,10 +156,12 @@ export async function acquireStreamQuotas(
     },
     touch() {
       for (const key of acquiredKeys) {
-        void redis.eval(TOUCH_SCRIPT, 1, key, STREAM_QUOTA_TTL_SECONDS).catch(() => {
-          // The counter expires if Redis stays down; the client is capped again
-          // by whichever instance it reconnects to.
-        });
+        void redis
+          .eval(TOUCH_SCRIPT, 1, key, STREAM_QUOTA_TTL_SECONDS)
+          .catch(() => {
+            // The counter expires if Redis stays down; the client is capped again
+            // by whichever instance it reconnects to.
+          });
       }
     },
   };

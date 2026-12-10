@@ -50,9 +50,17 @@ export interface ProductListResult {
 export async function getCategories(options?: GetCategoriesOptions) {
   const includeEmpty = options?.includeEmpty ?? false;
   const cacheKey = `${CACHE_KEYS.categories}:list:${includeEmpty ? "all" : "non-empty"}`;
-  const cached = await cacheGet<
-    Array<{ id: string; name: string; slug: string; icon: string | null; description: string | null; _count: { products: number } }>
-  >(cacheKey);
+  const cached =
+    await cacheGet<
+      Array<{
+        id: string;
+        name: string;
+        slug: string;
+        icon: string | null;
+        description: string | null;
+        _count: { products: number };
+      }>
+    >(cacheKey);
   if (cached) return cached;
 
   const categories = await prisma.category.findMany({
@@ -91,14 +99,18 @@ export async function getCategories(options?: GetCategoriesOptions) {
     },
   });
 
-  const filtered = includeEmpty ? categories : categories.filter((c) => c._count.products > 0);
+  const filtered = includeEmpty
+    ? categories
+    : categories.filter((c) => c._count.products > 0);
 
   await cacheSet(cacheKey, filtered, 60);
   return filtered;
 }
 
 /** Units delivered in successful / partially fulfilled orders. */
-async function getSoldCounts(productIds: string[]): Promise<Map<string, number>> {
+async function getSoldCounts(
+  productIds: string[],
+): Promise<Map<string, number>> {
   const map = new Map<string, number>();
   if (productIds.length === 0) return map;
 
@@ -288,7 +300,7 @@ export async function getProductBySlug(slug: string) {
     (m: any) =>
       m.supplierProduct?.supplier?.status === "ACTIVE" &&
       !m.supplierProduct?.isStale &&
-      (m.supplierProduct?.stock === null || m.supplierProduct?.stock > 0)
+      (m.supplierProduct?.stock === null || m.supplierProduct?.stock > 0),
   );
 
   const soldCounts = await getSoldCounts([product.id]);

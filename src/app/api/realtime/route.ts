@@ -1,7 +1,10 @@
 import { NextRequest } from "next/server";
 import { getUserFromRequest } from "@/lib/auth/session";
 import { RealtimeBus, realtimeBus } from "@/lib/realtime/bus";
-import { acquireStreamQuotas, type StreamQuota } from "@/lib/realtime/stream-quota";
+import {
+  acquireStreamQuotas,
+  type StreamQuota,
+} from "@/lib/realtime/stream-quota";
 import { initInProcessSyncWorker } from "@/lib/jobs/supplier-sync.scheduler";
 import { getClientIp } from "@/lib/utils/request";
 
@@ -39,7 +42,8 @@ export async function GET(request: NextRequest) {
 
     const clientIp = getClientIp(request);
     const quotas: StreamQuota[] = [];
-    if (userId) quotas.push({ key: `user:${userId}`, limit: MAX_STREAMS_PER_USER });
+    if (userId)
+      quotas.push({ key: `user:${userId}`, limit: MAX_STREAMS_PER_USER });
     quotas.push({ key: `ip:${clientIp}`, limit: MAX_STREAMS_PER_IP });
 
     const lease = await acquireStreamQuotas(quotas);

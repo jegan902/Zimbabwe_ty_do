@@ -319,18 +319,15 @@ export default function AdminOrdersPage() {
 
     setIsRefunding(true);
     try {
-      const res = await fetch(
-        `/api/admin/orders/${refundingOrder.id}/refund`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amount: amountNum,
-            reason: refundReasonInput.trim() || undefined,
-            idempotencyKey: refundKey,
-          }),
-        },
-      );
+      const res = await fetch(`/api/admin/orders/${refundingOrder.id}/refund`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: amountNum,
+          reason: refundReasonInput.trim() || undefined,
+          idempotencyKey: refundKey,
+        }),
+      });
 
       const json = await res.json();
       if (!res.ok)
@@ -733,7 +730,8 @@ export default function AdminOrdersPage() {
                       )}
                       đ
                       <span className="font-medium text-[10px] text-muted-foreground">
-                        {" "}/{" "}
+                        {" "}
+                        /{" "}
                         {Number(orderDetail.capturedAmount).toLocaleString(
                           "vi-VN",
                         )}

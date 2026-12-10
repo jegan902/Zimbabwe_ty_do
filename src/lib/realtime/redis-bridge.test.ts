@@ -80,10 +80,14 @@ describe.skipIf(!available)("realtime Redis bridge", () => {
     unsubscribe();
 
     // The event from the other instance reached this process once.
-    expect(seen.filter((event) => event.type === "product.synced")).toHaveLength(1);
+    expect(
+      seen.filter((event) => event.type === "product.synced"),
+    ).toHaveLength(1);
     // Own event: local listeners get it once (no echo), remote instances would
     // receive exactly one copy from the channel.
-    expect(seen.filter((event) => event.type === "wallet.updated")).toHaveLength(1);
+    expect(
+      seen.filter((event) => event.type === "wallet.updated"),
+    ).toHaveLength(1);
     expect(remoteSeen).toHaveLength(1);
     expect(JSON.parse(remoteSeen[0]).origin).toBeTruthy();
   }, 15_000);

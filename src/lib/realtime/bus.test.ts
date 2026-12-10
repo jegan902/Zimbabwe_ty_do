@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { decodeBusMessage, encodeBusMessage, RealtimeBus } from "@/lib/realtime/bus";
+import {
+  decodeBusMessage,
+  encodeBusMessage,
+  RealtimeBus,
+} from "@/lib/realtime/bus";
 
 describe("encodeBusMessage / decodeBusMessage", () => {
   it("round-trips a known event", () => {
@@ -28,15 +32,33 @@ describe("encodeBusMessage / decodeBusMessage", () => {
   });
 
   it("rejects JSON without an origin", () => {
-    expect(decodeBusMessage(JSON.stringify({ event: { type: "product.synced" } }))).toBeNull();
-    expect(decodeBusMessage(JSON.stringify({ origin: "", event: { type: "product.synced" } }))).toBeNull();
-    expect(decodeBusMessage(JSON.stringify({ origin: 42, event: { type: "product.synced" } }))).toBeNull();
+    expect(
+      decodeBusMessage(JSON.stringify({ event: { type: "product.synced" } })),
+    ).toBeNull();
+    expect(
+      decodeBusMessage(
+        JSON.stringify({ origin: "", event: { type: "product.synced" } }),
+      ),
+    ).toBeNull();
+    expect(
+      decodeBusMessage(
+        JSON.stringify({ origin: 42, event: { type: "product.synced" } }),
+      ),
+    ).toBeNull();
   });
 
   it("rejects an event without a type", () => {
-    expect(decodeBusMessage(JSON.stringify({ origin: "instance-b", event: {} }))).toBeNull();
-    expect(decodeBusMessage(JSON.stringify({ origin: "instance-b", event: null }))).toBeNull();
-    expect(decodeBusMessage(JSON.stringify({ origin: "instance-b", event: "wallet.updated" }))).toBeNull();
+    expect(
+      decodeBusMessage(JSON.stringify({ origin: "instance-b", event: {} })),
+    ).toBeNull();
+    expect(
+      decodeBusMessage(JSON.stringify({ origin: "instance-b", event: null })),
+    ).toBeNull();
+    expect(
+      decodeBusMessage(
+        JSON.stringify({ origin: "instance-b", event: "wallet.updated" }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -52,13 +74,25 @@ describe("RealtimeBus.visibleTo", () => {
 
   it("shows catalog events to everyone and supplier events to admins only", () => {
     expect(
-      RealtimeBus.visibleTo({ type: "product.synced", supplierId: "s1" }, null, false),
+      RealtimeBus.visibleTo(
+        { type: "product.synced", supplierId: "s1" },
+        null,
+        false,
+      ),
     ).toBe(true);
     expect(
-      RealtimeBus.visibleTo({ type: "sync.status", supplierId: "s1" }, "u1", false),
+      RealtimeBus.visibleTo(
+        { type: "sync.status", supplierId: "s1" },
+        "u1",
+        false,
+      ),
     ).toBe(false);
     expect(
-      RealtimeBus.visibleTo({ type: "sync.status", supplierId: "s1" }, "u1", true),
+      RealtimeBus.visibleTo(
+        { type: "sync.status", supplierId: "s1" },
+        "u1",
+        true,
+      ),
     ).toBe(true);
   });
 

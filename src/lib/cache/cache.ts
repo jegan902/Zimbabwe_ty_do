@@ -24,7 +24,11 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function cacheSet(key: string, value: unknown, ttlSeconds = DEFAULT_TTL_SECONDS) {
+export async function cacheSet(
+  key: string,
+  value: unknown,
+  ttlSeconds = DEFAULT_TTL_SECONDS,
+) {
   try {
     await redis.set(key, JSON.stringify(value), "EX", ttlSeconds);
   } catch {
@@ -46,7 +50,13 @@ export async function cacheDeletePrefix(prefix: string): Promise<void> {
   try {
     let cursor = "0";
     do {
-      const [next, keys] = await redis.scan(cursor, "MATCH", `${prefix}*`, "COUNT", 200);
+      const [next, keys] = await redis.scan(
+        cursor,
+        "MATCH",
+        `${prefix}*`,
+        "COUNT",
+        200,
+      );
       cursor = next;
       if (keys.length > 0) await redis.del(...keys);
     } while (cursor !== "0");
@@ -63,7 +73,10 @@ export const CACHE_KEYS = {
   adminDashboard: "cache:admin:dashboard:",
 } as const;
 
-export async function invalidateProductCache(productId?: string, slug?: string) {
+export async function invalidateProductCache(
+  productId?: string,
+  slug?: string,
+) {
   await cacheDeletePrefix(CACHE_KEYS.productList);
   await cacheDeletePrefix(CACHE_KEYS.categories);
   await cacheDeletePrefix(`${CACHE_KEYS.adminDashboard}`);
@@ -76,16 +89,30 @@ export async function invalidateProductSlugCache(slug: string) {
 }
 
 /**
+ * Drops every cached product detail page. Used by batch edits, where collecting
+ * one slug per product costs more than re-reading the few pages that were open.
+ */
+export async function invalidateProductDetailCache() {
+  await cacheDeletePrefix(CACHE_KEYS.productDetail);
+}
+
+/**
  * Acquires a short-lived distributed lock. Returns the lock token on success and
  * null when another worker already holds it, so jobs never overlap.
  */
 export async function acquireLock(
   name: string,
-  ttlSeconds = 300
+  ttlSeconds = 300,
 ): Promise<string | null> {
   const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   try {
-    const result = await redis.set(`lock:${name}`, token, "EX", ttlSeconds, "NX");
+    const result = await redis.set(
+      `lock:${name}`,
+      token,
+      "EX",
+      ttlSeconds,
+      "NX",
+    );
     return result === "OK" ? token : null;
   } catch (error) {
     // Fail closed: without Redis we cannot prove exclusivity, so do not run.
@@ -105,7 +132,7 @@ export async function releaseLock(name: string, token: string): Promise<void> {
 export async function withLock<T>(
   name: string,
   ttlSeconds: number,
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
 ): Promise<{ acquired: boolean; result?: T }> {
   const token = await acquireLock(name, ttlSeconds);
   if (!token) return { acquired: false };

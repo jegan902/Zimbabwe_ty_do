@@ -5,7 +5,10 @@ import { successResponse } from "@/lib/utils/response";
 import { apiRouteWithParams } from "@/lib/utils/route";
 import { NotFoundError, ValidationError } from "@/lib/utils/errors";
 import { computeSellingPrice, d } from "@/lib/utils/money";
-import { invalidateProductCache } from "@/lib/cache/cache";
+import {
+  invalidateProductCache,
+  invalidateProductSlugCache,
+} from "@/lib/cache/cache";
 import { ProductStatus } from "@prisma/client";
 
 export const GET = apiRouteWithParams<{ id: string }>(
@@ -163,7 +166,11 @@ export const PUT = apiRouteWithParams<{ id: string }>(
       });
     }
 
-    await invalidateProductCache(id);
+    await invalidateProductCache(id, updated.slug);
+    // A renamed product must not keep serving the page cached under its old slug.
+    if (updated.slug !== existing.slug) {
+      await invalidateProductSlugCache(existing.slug);
+    }
 
     return successResponse(updated, "Cập nhật sản phẩm thành công");
   },
@@ -191,7 +198,7 @@ export const DELETE = apiRouteWithParams<{ id: string }>(
         where: { id },
         data: { status: "INACTIVE", isHidden: true },
       });
-      await invalidateProductCache(id);
+      await invalidateProductCache(id, product.slug);
       return successResponse(
         { id, action: "DEACTIVATED" },
         "Sản phẩm đã phát sinh đơn hàng, chuyển trạng thái sang TẠM NGỪNG để lưu lịch sử",
@@ -200,7 +207,7 @@ export const DELETE = apiRouteWithParams<{ id: string }>(
 
     // Safe to delete completely
     await prisma.product.delete({ where: { id } });
-    await invalidateProductCache(id);
+    await invalidateProductCache(id, product.slug);
     return successResponse(
       { id, action: "DELETED" },
       "Đã xóa sản phẩm thành công",

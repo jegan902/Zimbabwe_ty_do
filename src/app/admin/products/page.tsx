@@ -26,10 +26,7 @@ import {
   EyeOff,
   Star,
   Truck,
-  ChevronDown,
-  SlidersHorizontal,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +43,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import {
   DEFAULT_PRODUCT_IMAGE,
   getProductImageUrl,
@@ -87,52 +85,18 @@ interface ProductItem {
   mappingsCount: number;
 }
 
-/**
- * Native <select> dressed up with a leading icon: keeps keyboard/mobile
- * behaviour of the platform control while matching the toolbar height.
- */
-function FilterSelect({
-  icon: Icon,
-  label,
-  value,
-  onChange,
-  className,
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  const isActive = value !== "ALL" && value !== "";
+const STATUS_FILTER_OPTIONS = [
+  { value: "ALL", label: "Tất cả trạng thái" },
+  { value: "ACTIVE", label: "Đang mở bán" },
+  { value: "INACTIVE", label: "Tạm ngưng" },
+  { value: "OUT_OF_STOCK", label: "Hết hàng" },
+];
 
-  return (
-    <div className={cn("relative min-w-0", className)}>
-      <Icon
-        className={cn(
-          "pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
-          isActive ? "text-primary" : "text-muted-foreground",
-        )}
-      />
-      <select
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-        className={cn(
-          "h-8 w-full cursor-pointer appearance-none truncate rounded-lg border bg-background pl-8 pr-7 text-[11px] font-semibold transition-colors hover:border-primary/40 focus:border-primary focus:outline-none",
-          isActive
-            ? "border-primary/40 bg-primary/5 text-primary"
-            : "text-foreground",
-        )}
-      >
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-    </div>
-  );
-}
+const PRICING_MODE_FILTER_OPTIONS = [
+  { value: "ALL", label: "Mọi cơ chế giá" },
+  { value: "AUTO", label: "Giá tự động" },
+  { value: "MANUAL", label: "Ghim thủ công" },
+];
 
 function AdminProductsPageContent() {
   // `?categoryId=` comes from the category manager so "x sản phẩm" lands on the
@@ -747,11 +711,7 @@ function AdminProductsPageContent() {
 
           {/* Row 2: field filters */}
           <div className="flex flex-wrap items-center gap-2 border-t pt-2.5">
-            <span className="flex items-center gap-1.5 pr-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              <SlidersHorizontal className="h-3.5 w-3.5" /> Lọc
-            </span>
-
-            <FilterSelect
+            <FilterCombobox
               icon={Layers}
               label="Lọc theo danh mục"
               value={selectedCategory}
@@ -760,17 +720,14 @@ function AdminProductsPageContent() {
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedCategory: val } });
               }}
+              options={[
+                { value: "", label: "Tất cả danh mục" },
+                ...categories.map((c) => ({ value: c.id, label: c.name })),
+              ]}
               className="w-full sm:w-48"
-            >
-              <option value="">Tất cả danh mục</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
-            <FilterSelect
+            <FilterCombobox
               icon={Truck}
               label="Lọc theo nhà cung cấp"
               value={selectedSupplier}
@@ -779,17 +736,17 @@ function AdminProductsPageContent() {
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedSupplier: val } });
               }}
+              options={[
+                { value: "ALL", label: "Tất cả nhà cung cấp" },
+                ...suppliers.map((s) => ({
+                  value: s.id,
+                  label: `${s.name} (${s.adapterKey})`,
+                })),
+              ]}
               className="w-full sm:w-56"
-            >
-              <option value="ALL">Tất cả nhà cung cấp</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.adapterKey})
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
-            <FilterSelect
+            <FilterCombobox
               icon={CheckCircle2}
               label="Lọc theo trạng thái"
               value={selectedStatus}
@@ -798,15 +755,11 @@ function AdminProductsPageContent() {
                 setPage(1);
                 fetchProducts({ filters: { page: 1, selectedStatus: val } });
               }}
+              options={STATUS_FILTER_OPTIONS}
               className="w-full sm:w-44"
-            >
-              <option value="ALL">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang mở bán</option>
-              <option value="INACTIVE">Tạm ngưng</option>
-              <option value="OUT_OF_STOCK">Hết hàng</option>
-            </FilterSelect>
+            />
 
-            <FilterSelect
+            <FilterCombobox
               icon={DollarSign}
               label="Lọc theo cơ chế giá"
               value={selectedPricingMode}
@@ -817,12 +770,9 @@ function AdminProductsPageContent() {
                   filters: { page: 1, selectedPricingMode: val },
                 });
               }}
+              options={PRICING_MODE_FILTER_OPTIONS}
               className="w-full sm:w-44"
-            >
-              <option value="ALL">Mọi cơ chế giá</option>
-              <option value="AUTO">Giá tự động</option>
-              <option value="MANUAL">Ghim thủ công</option>
-            </FilterSelect>
+            />
 
             {hasActiveFilters && (
               <button

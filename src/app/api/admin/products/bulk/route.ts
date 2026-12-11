@@ -5,9 +5,21 @@ import { successResponse } from "@/lib/utils/response";
 import { apiRoute } from "@/lib/utils/route";
 import { ValidationError } from "@/lib/utils/errors";
 import { computeSellingPrice, d } from "@/lib/utils/money";
-import { invalidateProductCache } from "@/lib/cache/cache";
+import {
+  invalidateProductCache,
+  invalidateProductDetailCache,
+} from "@/lib/cache/cache";
 import { resolveSupplier } from "@/lib/suppliers/registry";
 import { ProductStatus } from "@prisma/client";
+
+/**
+ * Batch edits touch unrelated rows, so one prefix flush beats a delete per id:
+ * the storefront clears immediately instead of waiting out the 60s detail TTL.
+ */
+async function invalidateBatchCaches() {
+  await invalidateProductCache();
+  await invalidateProductDetailCache();
+}
 
 export const POST = apiRoute(async (request: NextRequest) => {
   await requireApiAdmin(request);
@@ -56,9 +68,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
         data: { status: nextStatus },
       });
       affectedCount = res.count;
-      for (const id of ids) {
-        await invalidateProductCache(id);
-      }
+      await invalidateBatchCaches();
       return successResponse(
         { affectedCount },
         `Đã chuyển ${affectedCount} sản phẩm sang trạng thái ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`,
@@ -72,9 +82,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
         data: { isHidden },
       });
       affectedCount = res.count;
-      for (const id of ids) {
-        await invalidateProductCache(id);
-      }
+      await invalidateBatchCaches();
       return successResponse(
         { affectedCount },
         `Đã ${isHidden ? "ẨN" : "HIỆN"} ${affectedCount} sản phẩm trên trang bán hàng`,
@@ -90,6 +98,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
         where: { id: { in: ids } },
         select: {
           id: true,
+          slug: true,
           supplierCost: true,
           sellingPrice: true,
           pricingMode: true,
@@ -149,7 +158,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
           });
         }
 
-        await invalidateProductCache(p.id);
+        await invalidateProductCache(p.id, p.slug);
         affectedCount++;
       }
 
@@ -251,7 +260,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
             });
           }
 
-          await invalidateProductCache(p.id);
+          await invalidateProductCache(p.id, p.slug);
           syncSuccess++;
         } catch {
           syncFailed++;
@@ -291,9 +300,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
         });
       }
 
-      for (const id of ids) {
-        await invalidateProductCache(id);
-      }
+      await invalidateBatchCaches();
 
       return successResponse(
         {

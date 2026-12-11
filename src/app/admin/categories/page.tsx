@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   CirclePause,
   FolderTree,
@@ -33,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/utils/format";
@@ -484,33 +486,38 @@ export default function AdminCategoriesPage() {
         </form>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
+          <FilterCombobox
+            icon={CheckCircle2}
+            label="Lọc theo trạng thái"
             value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value);
+            onChange={(val) => {
+              setStatusFilter(val);
               resetFiltersAndPage();
             }}
-            aria-label="Lọc theo trạng thái"
-            className="h-9 px-3 rounded-lg border bg-background text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
-          >
-            <option value="ALL">Mọi trạng thái</option>
-            <option value="ACTIVE">Đang hoạt động</option>
-            <option value="INACTIVE">Tạm ngừng</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Mọi trạng thái" },
+              { value: "ACTIVE", label: "Đang hoạt động" },
+              { value: "INACTIVE", label: "Tạm ngừng" },
+            ]}
+            className="w-full sm:w-40"
+          />
 
-          <select
+          <FilterCombobox
+            icon={ArrowUpDown}
+            label="Sắp xếp thể loại"
             value={sortMode}
-            onChange={(event) => {
-              setSortMode(event.target.value as SortMode);
+            onChange={(val) => {
+              setSortMode(val as SortMode);
               resetFiltersAndPage();
             }}
-            aria-label="Sắp xếp thể loại"
-            className="h-9 px-3 rounded-lg border bg-background text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
-          >
-            <option value="custom">Thứ tự hiển thị</option>
-            <option value="name">Tên A → Z</option>
-            <option value="products">Nhiều sản phẩm nhất</option>
-          </select>
+            options={[
+              { value: "custom", label: "Thứ tự hiển thị" },
+              { value: "name", label: "Tên A → Z" },
+              { value: "products", label: "Nhiều sản phẩm nhất" },
+            ]}
+            neutralValues={["custom"]}
+            className="w-full sm:w-44"
+          />
         </div>
       </div>
 

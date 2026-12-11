@@ -8,7 +8,11 @@ import {
   NotFoundError,
   ValidationError,
 } from "@/lib/utils/errors";
-import { invalidateProductCache } from "@/lib/cache/cache";
+import {
+  CACHE_KEYS,
+  cacheDeletePrefix,
+  invalidateProductCache,
+} from "@/lib/cache/cache";
 import { slugify } from "@/lib/utils/slug";
 
 export const PATCH = apiRouteWithParams<{ id: string }>(
@@ -58,6 +62,11 @@ export const PATCH = apiRouteWithParams<{ id: string }>(
 
     const updated = await prisma.category.update({ where: { id }, data });
     await invalidateProductCache();
+    // Pausing a category now hides its products, and product detail pages cache
+    // their own payload for 60s; drop those too so the shelf clears immediately.
+    if (data.status !== undefined) {
+      await cacheDeletePrefix(CACHE_KEYS.productDetail);
+    }
 
     return successResponse(updated, "Cập nhật thể loại thành công");
   },

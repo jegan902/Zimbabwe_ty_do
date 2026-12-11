@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  FolderTree,
   Loader2,
   Package,
   Pause,
@@ -21,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import { useAuth } from "@/components/auth/auth-context";
 import { toast } from "sonner";
 import {
@@ -411,21 +413,23 @@ export default function AdminStockPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <FilterCombobox
+              icon={FolderTree}
+              label="Lọc theo thể loại"
               value={categoryId}
-              onChange={(event) => {
-                setCategoryId(event.target.value);
+              onChange={(val) => {
+                setCategoryId(val);
                 setPage(1);
               }}
-              className="h-8 rounded-lg border bg-background px-2 text-xs font-semibold"
-            >
-              <option value="">Tất cả thể loại</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Tất cả thể loại" },
+                ...categories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                })),
+              ]}
+              className="w-44"
+            />
 
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />

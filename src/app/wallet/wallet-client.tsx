@@ -27,7 +27,7 @@ import {
   isDepositAmountInRange,
 } from "@/lib/utils/deposit-amount";
 
-const PRESET_AMOUNTS = [50_000, 100_000, 200_000, 500_000, 1_000_000];
+const PRESET_AMOUNTS = [20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000];
 
 export function WalletClient() {
   const { user, wallet, loading: authLoading, refresh } = useAuth();

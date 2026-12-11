@@ -30,6 +30,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import { toast } from "sonner";
 
 export default function AdminDepositsPage() {
@@ -368,33 +369,26 @@ export default function AdminDepositsPage() {
           )}
         </form>
 
-        {/* Filter buttons */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {["ALL", "VERIFIED", "PENDING", "CANCELLED", "EXPIRED"].map((st) => (
-            <button
-              key={st}
-              onClick={() => {
-                setStatusFilter(st);
-                setPage(1);
-                fetchDeposits({ filters: { page: 1, statusFilter: st } });
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === st
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-              }`}
-            >
-              {st === "ALL"
-                ? "Tất cả"
-                : st === "VERIFIED"
-                  ? "Thành công"
-                  : st === "PENDING"
-                    ? "Đang chờ"
-                    : st === "CANCELLED"
-                      ? "Đã hủy"
-                      : "Hết hạn"}
-            </button>
-          ))}
+        {/* Trạng thái nạp tiền */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <FilterCombobox
+            icon={CreditCard}
+            label="Lọc theo trạng thái nạp"
+            value={statusFilter}
+            onChange={(val) => {
+              setStatusFilter(val);
+              setPage(1);
+              fetchDeposits({ filters: { page: 1, statusFilter: val } });
+            }}
+            options={[
+              { value: "ALL", label: "Tất cả trạng thái" },
+              { value: "VERIFIED", label: "Thành công" },
+              { value: "PENDING", label: "Đang chờ" },
+              { value: "CANCELLED", label: "Đã hủy" },
+              { value: "EXPIRED", label: "Hết hạn" },
+            ]}
+            className="w-full sm:w-52"
+          />
         </div>
       </div>
 

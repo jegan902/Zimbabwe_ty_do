@@ -32,6 +32,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import { toast } from "sonner";
 
 export default function AdminOrdersPage() {
@@ -415,42 +416,27 @@ export default function AdminOrdersPage() {
           )}
         </form>
 
-        {/* Filter buttons */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {[
-            "ALL",
-            "SUCCESS",
-            "RECONCILIATION",
-            "FAILED",
-            "REFUNDED",
-            "VOIDED",
-          ].map((st) => (
-            <button
-              key={st}
-              onClick={() => {
-                setStatusFilter(st);
-                setPage(1);
-                fetchOrders({ filters: { page: 1, statusFilter: st } });
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === st
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-              }`}
-            >
-              {st === "ALL"
-                ? "Tất cả"
-                : st === "SUCCESS"
-                  ? "Thành công"
-                  : st === "RECONCILIATION"
-                    ? "Cần đối soát"
-                    : st === "REFUNDED"
-                      ? "Đã hoàn tiền"
-                      : st === "VOIDED"
-                        ? "Đã vô hiệu"
-                        : "Thất bại"}
-            </button>
-          ))}
+        {/* Trạng thái đơn */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <FilterCombobox
+            icon={ShoppingBag}
+            label="Lọc theo trạng thái đơn"
+            value={statusFilter}
+            onChange={(val) => {
+              setStatusFilter(val);
+              setPage(1);
+              fetchOrders({ filters: { page: 1, statusFilter: val } });
+            }}
+            options={[
+              { value: "ALL", label: "Tất cả trạng thái" },
+              { value: "SUCCESS", label: "Thành công" },
+              { value: "RECONCILIATION", label: "Cần đối soát" },
+              { value: "FAILED", label: "Thất bại" },
+              { value: "REFUNDED", label: "Đã hoàn tiền" },
+              { value: "VOIDED", label: "Đã vô hiệu" },
+            ]}
+            className="w-full sm:w-52"
+          />
         </div>
       </div>
 

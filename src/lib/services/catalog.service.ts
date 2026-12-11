@@ -50,17 +50,16 @@ export interface ProductListResult {
 export async function getCategories(options?: GetCategoriesOptions) {
   const includeEmpty = options?.includeEmpty ?? false;
   const cacheKey = `${CACHE_KEYS.categories}:list:${includeEmpty ? "all" : "non-empty"}`;
-  const cached =
-    await cacheGet<
-      Array<{
-        id: string;
-        name: string;
-        slug: string;
-        icon: string | null;
-        description: string | null;
-        _count: { products: number };
-      }>
-    >(cacheKey);
+  const cached = await cacheGet<
+    Array<{
+      id: string;
+      name: string;
+      slug: string;
+      icon: string | null;
+      description: string | null;
+      _count: { products: number };
+    }>
+  >(cacheKey);
   if (cached) return cached;
 
   const categories = await prisma.category.findMany({
@@ -166,6 +165,11 @@ export async function getProducts(params: ProductListParams = {}) {
     where.isHidden = false;
     // Hide explicit out-of-stock. null stock = unknown → still show.
     andFilters.push({ OR: [{ stock: null }, { stock: { gt: 0 } }] });
+    // A paused category pauses everything inside it: the storefront must not
+    // sell a product the admin has taken off the shelves by grouping.
+    andFilters.push({
+      OR: [{ categoryId: null }, { category: { status: "ACTIVE" } }],
+    });
   }
 
   if (params.status && params.status !== "ALL") {
@@ -270,7 +274,7 @@ export async function getProductBySlug(slug: string) {
     where: { slug },
     include: {
       category: {
-        select: { id: true, name: true, slug: true },
+        select: { id: true, name: true, slug: true, status: true },
       },
       mappings: {
         where: { isActive: true },
@@ -289,6 +293,9 @@ export async function getProductBySlug(slug: string) {
 
   if (!product) throw new NotFoundError("Sản phẩm");
   if (product.status !== "ACTIVE" || product.isHidden) {
+    throw new NotFoundError("Sản phẩm");
+  }
+  if (product.category && product.category.status !== "ACTIVE") {
     throw new NotFoundError("Sản phẩm");
   }
   if (product.stock !== null && product.stock <= 0) {
@@ -317,7 +324,14 @@ export async function getProductBySlug(slug: string) {
     soldCount: soldCounts.get(product.id) ?? 0,
     status: product.status,
     isAvailable: hasActiveSource && product.status === "ACTIVE",
-    category: product.category,
+    // `status` only gates visibility above; the payload keeps the old shape.
+    category: product.category
+      ? {
+          id: product.category.id,
+          name: product.category.name,
+          slug: product.category.slug,
+        }
+      : null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
   };

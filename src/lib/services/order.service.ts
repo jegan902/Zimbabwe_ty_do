@@ -313,6 +313,10 @@ export async function checkoutDirect(
   const product = await prisma.product.findUnique({
     where: { id: input.productId },
     include: {
+      // A paused category must block the sale even when the product itself is
+      // still marked ACTIVE, otherwise a stale link or the partner API bypasses
+      // the admin's decision.
+      category: { select: { status: true } },
       mappings: {
         where: { isActive: true },
         include: {
@@ -328,7 +332,12 @@ export async function checkoutDirect(
     },
   });
 
-  if (!product || product.status !== "ACTIVE" || product.isHidden) {
+  if (
+    !product ||
+    product.status !== "ACTIVE" ||
+    product.isHidden ||
+    (product.category && product.category.status !== "ACTIVE")
+  ) {
     throw new NotFoundError("Sản phẩm không tồn tại hoặc đã ngừng kinh doanh");
   }
   if (product.stock !== null && product.stock <= 0) {

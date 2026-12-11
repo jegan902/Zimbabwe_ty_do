@@ -313,6 +313,10 @@ export async function checkoutDirect(
   const product = await prisma.product.findUnique({
     where: { id: input.productId },
     include: {
+      // A paused category must block the sale even when the product itself is
+      // still marked ACTIVE, otherwise a stale link or the partner API bypasses
+      // the admin's decision.
+      category: { select: { status: true } },
       mappings: {
         where: { isActive: true },
         include: {
@@ -328,7 +332,12 @@ export async function checkoutDirect(
     },
   });
 
-  if (!product || product.status !== "ACTIVE" || product.isHidden) {
+  if (
+    !product ||
+    product.status !== "ACTIVE" ||
+    product.isHidden ||
+    (product.category && product.category.status !== "ACTIVE")
+  ) {
     throw new NotFoundError("Sản phẩm không tồn tại hoặc đã ngừng kinh doanh");
   }
   if (product.stock !== null && product.stock <= 0) {
@@ -702,7 +711,11 @@ export async function checkoutDirect(
       await releaseFundsTx(tx, {
         userId: input.userId,
         orderId: order.id,
-        reason: outcome.message,
+        // The ledger line is shown to the buyer, so it repeats the same sentence
+        // they were given. The supplier's wording stays in `errorDetails`.
+        reason: outcome.customerMessage
+          ? `Giải phóng tiền giữ chỗ: ${outcome.customerMessage}`
+          : undefined,
       });
 
       if (product.stock !== null) {
@@ -733,7 +746,12 @@ export async function checkoutDirect(
       payload: { status: "FAILED", orderCode },
     });
 
-    throw new ConflictError(`Đặt hàng không thành công: ${outcome.message}`);
+    // The stored details keep the supplier's own wording for admins; the buyer
+    // only reads the curated sentence when the classifier produced one.
+    throw new ConflictError(
+      outcome.customerMessage ??
+        `Đặt hàng không thành công: ${outcome.message}`,
+    );
   } else {
     // UNKNOWN - Must Reconcile, DO NOT release, DO NOT double charge
     await prisma.$transaction(async (tx) => {

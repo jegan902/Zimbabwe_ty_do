@@ -34,6 +34,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { FilterCombobox } from "@/components/admin/filter-combobox";
 import { toast } from "sonner";
 
 export default function AdminUsersPage() {
@@ -419,39 +420,41 @@ export default function AdminUsersPage() {
 
         <div className="flex items-center gap-2 flex-wrap">
           {/* Status Filter */}
-          <select
+          <FilterCombobox
+            icon={ShieldCheck}
+            label="Lọc theo trạng thái"
             value={statusFilter}
-            onChange={(e) => {
-              const val = e.target.value;
+            onChange={(val) => {
               setStatusFilter(val);
               setPage(1);
               fetchUsers({ filters: { page: 1, statusFilter: val } });
             }}
-            aria-label="Lọc theo trạng thái"
-            className="h-9 px-3 rounded-lg border bg-background text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
-          >
-            <option value="ALL">Mọi trạng thái</option>
-            <option value="ACTIVE">Hoạt động (ACTIVE)</option>
-            <option value="LOCKED">Bị khóa (LOCKED)</option>
-            <option value="SUSPENDED">Tạm ngưng (SUSPENDED)</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Mọi trạng thái" },
+              { value: "ACTIVE", label: "Hoạt động (ACTIVE)" },
+              { value: "LOCKED", label: "Bị khóa (LOCKED)" },
+              { value: "SUSPENDED", label: "Tạm ngưng (SUSPENDED)" },
+            ]}
+            className="w-full sm:w-44"
+          />
 
           {/* Role Filter */}
-          <select
+          <FilterCombobox
+            icon={Users}
+            label="Lọc theo vai trò"
             value={roleFilter}
-            onChange={(e) => {
-              const val = e.target.value;
+            onChange={(val) => {
               setRoleFilter(val);
               setPage(1);
               fetchUsers({ filters: { page: 1, roleFilter: val } });
             }}
-            aria-label="Lọc theo vai trò"
-            className="h-9 px-3 rounded-lg border bg-background text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
-          >
-            <option value="ALL">Mọi quyền</option>
-            <option value="USER">Khách hàng (USER)</option>
-            <option value="ADMIN">Quản trị (ADMIN)</option>
-          </select>
+            options={[
+              { value: "ALL", label: "Mọi quyền" },
+              { value: "USER", label: "Khách hàng (USER)" },
+              { value: "ADMIN", label: "Quản trị (ADMIN)" },
+            ]}
+            className="w-full sm:w-40"
+          />
         </div>
       </div>
 

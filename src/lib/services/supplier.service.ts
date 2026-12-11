@@ -4,7 +4,11 @@ import { resolveSupplier } from "@/lib/suppliers/registry";
 import { d, computeSellingPrice } from "@/lib/utils/money";
 import { invalidateProductCache } from "@/lib/cache/cache";
 import { pushEvent } from "@/lib/realtime/bus";
-import { ConflictError, SupplierUnavailableError } from "@/lib/utils/errors";
+import {
+  ConflictError,
+  NotFoundError,
+  SupplierUnavailableError,
+} from "@/lib/utils/errors";
 import {
   deactivationRatioFromEnv,
   evaluateDeactivationGuard,
@@ -13,6 +17,13 @@ import {
 import { sendAdminAlert } from "@/lib/services/notification.service";
 import { refreshSupplierBalance } from "@/lib/services/supplier-balance.service";
 import { ProductStatus, Prisma } from "@prisma/client";
+import { autoProductStatus } from "@/lib/suppliers/product-state";
+import {
+  combineSupplierBlocks,
+  isSupplierLocked,
+  SUPPLIER_LOCKED_NOTICE,
+  type SupplierBlock,
+} from "@/lib/suppliers/supplier-state";
 import { scheduleNextSync } from "@/lib/jobs/sync-settings";
 
 // In-memory sync lock map to prevent concurrent sync executions per supplier
@@ -43,6 +54,197 @@ function slugify(text: string): string {
     .slice(0, 100);
 }
 
+/**
+ * Re-derives availability after the supplier itself is switched on or off,
+ * without waiting for the next catalogue sync.
+ *
+ * Admin decisions win: a product marked `INACTIVE` (tạm ngưng) keeps that state
+ * and a hidden product stays hidden, so the storefront can show fresh prices
+ * without overriding an operator. Only `ACTIVE` ↔ `OUT_OF_STOCK` is recalculated.
+ */
+export async function recomputeSupplierAvailability(
+  supplierId: string,
+): Promise<{ mappings: number; products: number }> {
+  const supplier = await prisma.supplier.findUnique({
+    where: { id: supplierId },
+    select: { status: true },
+  });
+  if (!supplier) return { mappings: 0, products: 0 };
+  const supplierActive = supplier.status === "ACTIVE";
+
+  const mappings = await prisma.productSupplierMapping.findMany({
+    where: { supplierId },
+    select: {
+      id: true,
+      productId: true,
+      isActive: true,
+      supplierProduct: { select: { normalizedStatus: true, stock: true } },
+    },
+  });
+
+  let touchedMappings = 0;
+  for (const mapping of mappings) {
+    const nextActive =
+      supplierActive &&
+      mapping.supplierProduct.normalizedStatus === "ACTIVE" &&
+      (mapping.supplierProduct.stock === null ||
+        mapping.supplierProduct.stock > 0);
+    if (mapping.isActive !== nextActive) {
+      await prisma.productSupplierMapping.update({
+        where: { id: mapping.id },
+        data: { isActive: nextActive },
+      });
+      touchedMappings += 1;
+    }
+  }
+
+  let touchedProducts = 0;
+  for (const productId of [...new Set(mappings.map((m) => m.productId))]) {
+    const [product, sellableSources] = await Promise.all([
+      prisma.product.findUnique({
+        where: { id: productId },
+        select: { status: true },
+      }),
+      prisma.productSupplierMapping.count({
+        where: {
+          productId,
+          isActive: true,
+          supplierProduct: { supplier: { status: "ACTIVE" } },
+        },
+      }),
+    ]);
+    if (!product) continue;
+    // "Tạm ngưng" is the admin's call; this sweep must never reopen it.
+    if (product.status === "INACTIVE") continue;
+
+    const nextStatus = sellableSources > 0 ? "ACTIVE" : "OUT_OF_STOCK";
+    if (product.status !== nextStatus) {
+      await prisma.product.update({
+        where: { id: productId },
+        data: { status: nextStatus },
+      });
+      touchedProducts += 1;
+    }
+  }
+
+  await invalidateProductCache();
+  return { mappings: touchedMappings, products: touchedProducts };
+}
+
+/**
+ * Trạng thái đúng khi admin gỡ đóng băng ("Cho cập nhật").
+ *
+ * Gỡ đóng băng chỉ là bỏ quyết định của admin; còn bán được hay không vẫn do
+ * nguồn cung quyết định. Gán thẳng `ACTIVE` sẽ khiến danh sách báo "Đang bán"
+ * cho sản phẩm tồn 0 và phải chờ lần đồng bộ sau mới sửa, nên trạng thái được
+ * tính lại ngay từ dữ liệu nhà cung cấp hiện có. Sản phẩm không gắn nhà cung
+ * cấp (nhập kho thủ công) dựa vào chính cột tồn kho của nó.
+ */
+export async function resolveReleaseStatuses(
+  productIds: string[],
+): Promise<Map<string, ProductStatus>> {
+  const result = new Map<string, ProductStatus>();
+  if (productIds.length === 0) return result;
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds } },
+    select: {
+      id: true,
+      stock: true,
+      mappings: {
+        select: {
+          supplierProduct: {
+            select: {
+              stock: true,
+              normalizedStatus: true,
+              supplier: { select: { status: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  for (const product of products) {
+    const liveStatuses = product.mappings.map((mapping) =>
+      autoProductStatus({
+        supplierActive: mapping.supplierProduct?.supplier?.status === "ACTIVE",
+        itemActive: mapping.supplierProduct?.normalizedStatus === "ACTIVE",
+        stock: mapping.supplierProduct?.stock ?? null,
+      }),
+    );
+
+    const status: ProductStatus =
+      liveStatuses.length === 0
+        ? product.stock === null || product.stock > 0
+          ? "ACTIVE"
+          : "OUT_OF_STOCK"
+        : liveStatuses.includes("ACTIVE")
+          ? "ACTIVE"
+          : "OUT_OF_STOCK";
+    result.set(product.id, status);
+  }
+
+  return result;
+}
+
+/**
+ * Mức chặn bán mà nguồn cung áp lên một sản phẩm: `null` khi còn ít nhất một
+ * nhà cung cấp đang ACTIVE, ngược lại là `LOCKED` (mọi nguồn bị khoá) hoặc
+ * `STOPPED` (ngừng bán / hỗn hợp).
+ *
+ * Dùng cho câu "vui lòng mở khoá / mở bán lại nhà cung cấp": hiện lại một sản
+ * phẩm như vậy chỉ làm nó quay về trạng thái không bán được. Sản phẩm nhập kho
+ * thủ công (không có mapping) không bao giờ bị coi là bị chặn.
+ */
+export async function productSupplierBlock(
+  productId: string,
+): Promise<SupplierBlock | null> {
+  const mappings = await prisma.productSupplierMapping.findMany({
+    where: { productId },
+    select: {
+      supplierProduct: {
+        select: { supplier: { select: { status: true } } },
+      },
+    },
+  });
+
+  return combineSupplierBlocks(
+    mappings.map((mapping) => mapping.supplierProduct?.supplier?.status),
+  );
+}
+
+/**
+ * "Đặt lại" on unlock: discards the admin's own "Ẩn" / "Tạm ngưng" decisions
+ * on every product this supplier feeds, so the catalogue mirrors the supplier
+ * again. The supplier row is already ACTIVE when this runs, which is why the
+ * recompute at the end can only pick ACTIVE or OUT_OF_STOCK from live supply.
+ */
+export async function resetSupplierOverrides(
+  supplierId: string,
+): Promise<{ released: number; products: number }> {
+  const mappings = await prisma.productSupplierMapping.findMany({
+    where: { supplierId },
+    select: { productId: true },
+  });
+  const productIds = [...new Set(mappings.map((m) => m.productId))];
+  if (productIds.length === 0) return { released: 0, products: 0 };
+
+  // Unfreeze first: the recompute below deliberately skips `INACTIVE`, so an
+  // admin-paused row has to be moved off that value before it can be recalculated.
+  const { count: unfrozen } = await prisma.product.updateMany({
+    where: { id: { in: productIds }, status: "INACTIVE" },
+    data: { status: "OUT_OF_STOCK" },
+  });
+  const { count: unhidden } = await prisma.product.updateMany({
+    where: { id: { in: productIds }, isHidden: true },
+    data: { isHidden: false },
+  });
+
+  const availability = await recomputeSupplierAvailability(supplierId);
+  return { released: unfrozen + unhidden, products: availability.products };
+}
+
 export async function testSupplierConnection(supplierId: string) {
   const outcome = await refreshSupplierBalance(supplierId, {
     force: true,
@@ -70,6 +272,18 @@ export async function syncSupplierProducts(
     throw new ConflictError(
       "Tiến trình đồng bộ cho nhà cung cấp này đang chạy",
     );
+  }
+
+  const supplierState = await prisma.supplier.findUnique({
+    where: { id: supplierId },
+    select: { status: true },
+  });
+  if (!supplierState) throw new NotFoundError("Nhà cung cấp");
+  // A locked supplier is out of the pipeline: the catalogue keeps the last known
+  // data, and the unlock flow decides whether admin overrides survive. Letting a
+  // run through here would rewrite products behind that decision.
+  if (isSupplierLocked(supplierState.status)) {
+    throw new ConflictError(`${SUPPLIER_LOCKED_NOTICE} trước khi đồng bộ`);
   }
 
   activeSyncLocks.add(supplierId);
@@ -195,7 +409,9 @@ export async function syncSupplierProducts(
         // "Cập nhật" list in the admin sync detail dialog.
         const changeNotes: string[] = [];
         if (isPriceChanged) {
-          changeNotes.push(`Giá nhập: ${vnd(previousCost)} → ${vnd(costDecimal)}`);
+          changeNotes.push(
+            `Giá nhập: ${vnd(previousCost)} → ${vnd(costDecimal)}`,
+          );
         }
 
         const internalCategoryId = item.categoryId
@@ -318,8 +534,12 @@ export async function syncSupplierProducts(
               profitValue: supplier.profitValue,
               pricingMode: "AUTO",
               stock: item.stock,
-              status: isSupplierActive ? normalizedStatus : "INACTIVE",
-              isHidden: !isSupplierActive,
+              // Brand new row: there is no admin decision to protect yet.
+              status: autoProductStatus({
+                supplierActive: isSupplierActive,
+                itemActive: item.isActive,
+                stock: item.stock,
+              }),
               lastSyncedAt: new Date(),
             },
           });
@@ -355,59 +575,67 @@ export async function syncSupplierProducts(
             });
           }
 
-          // Mirror content + cost onto the internal product. MANUAL pricing is never overwritten.
-          let newSellingPrice = d(product.sellingPrice.toString());
-          const shouldReprice =
-            product.pricingMode === "AUTO" && isPriceChanged;
-          if (shouldReprice) {
-            newSellingPrice = computeSellingPrice(
-              costDecimal,
-              product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
-              product.profitValue.toString(),
-            );
+          // An admin "Tạm ngưng" freezes the row: the supplier mirror above is
+          // still refreshed, but the internal product keeps its price, stock and
+          // status so no later run can silently put it back on sale.
+          if (product.status !== "INACTIVE") {
+            // Mirror content + cost onto the internal product. MANUAL pricing is never overwritten.
+            let newSellingPrice = d(product.sellingPrice.toString());
+            const shouldReprice =
+              product.pricingMode === "AUTO" && isPriceChanged;
+            if (shouldReprice) {
+              newSellingPrice = computeSellingPrice(
+                costDecimal,
+                product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
+                product.profitValue.toString(),
+              );
 
-            await prisma.productPriceHistory.create({
+              await prisma.productPriceHistory.create({
+                data: {
+                  productId: product.id,
+                  supplierId,
+                  supplierProductId: sp.id,
+                  supplierCost: costDecimal.toFixed(2),
+                  previousCost: previousCost ? previousCost.toString() : null,
+                  sellingPrice: newSellingPrice.toFixed(2),
+                  previousSellingPrice: product.sellingPrice.toString(),
+                  profitAmount: newSellingPrice.minus(costDecimal).toFixed(2),
+                  profitRate: product.profitValue,
+                  source: "SYNC",
+                },
+              });
+            } else if (product.pricingMode === "AUTO" && !isPriceChanged) {
+              // Keep selling price consistent with current supplier markup policy.
+              newSellingPrice = computeSellingPrice(
+                costDecimal,
+                product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
+                product.profitValue.toString(),
+              );
+            }
+
+            await prisma.product.update({
+              where: { id: product.id },
               data: {
-                productId: product.id,
-                supplierId,
-                supplierProductId: sp.id,
+                name: item.name,
+                description: item.description ?? undefined,
+                image: item.image ?? undefined,
+                categoryId: internalCategoryId ?? undefined,
                 supplierCost: costDecimal.toFixed(2),
-                previousCost: previousCost ? previousCost.toString() : null,
-                sellingPrice: newSellingPrice.toFixed(2),
-                previousSellingPrice: product.sellingPrice.toString(),
-                profitAmount: newSellingPrice.minus(costDecimal).toFixed(2),
-                profitRate: product.profitValue,
-                source: "SYNC",
+                sellingPrice:
+                  product.pricingMode === "AUTO"
+                    ? newSellingPrice.toFixed(2)
+                    : undefined,
+                stock: item.stock,
+                status: autoProductStatus({
+                  supplierActive: isSupplierActive,
+                  itemActive: item.isActive,
+                  stock: item.stock,
+                }),
+                // `isHidden` is the admin's own switch; a sync never flips it.
+                lastSyncedAt: new Date(),
               },
             });
-          } else if (product.pricingMode === "AUTO" && !isPriceChanged) {
-            // Keep selling price consistent with current supplier markup policy.
-            newSellingPrice = computeSellingPrice(
-              costDecimal,
-              product.profitType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED",
-              product.profitValue.toString(),
-            );
           }
-
-          const shouldStayHidden = product.isHidden || !isSupplierActive;
-          await prisma.product.update({
-            where: { id: product.id },
-            data: {
-              name: item.name,
-              description: item.description ?? undefined,
-              image: item.image ?? undefined,
-              categoryId: internalCategoryId ?? undefined,
-              supplierCost: costDecimal.toFixed(2),
-              sellingPrice:
-                product.pricingMode === "AUTO"
-                  ? newSellingPrice.toFixed(2)
-                  : undefined,
-              stock: item.stock,
-              status: shouldStayHidden ? "INACTIVE" : normalizedStatus,
-              isHidden: shouldStayHidden,
-              lastSyncedAt: new Date(),
-            },
-          });
         }
 
         if (!existingSp) {
@@ -534,11 +762,13 @@ export async function syncSupplierProducts(
               where: { productId, isActive: true },
             });
             if (stillActive === 0) {
-              await prisma.product.update({
-                where: { id: productId },
-                data: { status: "INACTIVE", lastSyncedAt: new Date() },
+              // No source left: this is an automatic state, never the admin's
+              // "Tạm ngưng", so the product reopens by itself if the SKU returns.
+              const { count } = await prisma.product.updateMany({
+                where: { id: productId, status: { not: "INACTIVE" } },
+                data: { status: "OUT_OF_STOCK", lastSyncedAt: new Date() },
               });
-              deactivatedProducts++;
+              if (count > 0) deactivatedProducts++;
 
               const vanishedSku = vanishingById.get(
                 mappings.find((m) => m.productId === productId)

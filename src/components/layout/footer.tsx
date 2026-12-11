@@ -11,7 +11,7 @@ export function Footer() {
             <div>
               <h4 className="font-semibold text-sm">Giao hàng tự động</h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Hệ thống xử lý và bàn giao tài khoản ngay tức thì 24/7
+                Hệ thống xử lý và bàn giao ngay tức thì 24/7
               </p>
             </div>
           </div>
@@ -20,7 +20,7 @@ export function Footer() {
             <div>
               <h4 className="font-semibold text-sm">Đồng bộ đa nguồn</h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Kết nối trực tiếp API nhiều nhà cung cấp giá gốc tốt nhất
+                Kết nối nhiều nhà cung cấp giá gốc tốt nhất
               </p>
             </div>
           </div>
@@ -38,7 +38,7 @@ export function Footer() {
             <div>
               <h4 className="font-semibold text-sm">Hỗ trợ nhanh chóng</h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Hệ thống đối soát tự động và đội ngũ hỗ trợ nhiệt tình
+                Hệ thống đối soát tự động và đội ngũ nhiệt tình
               </p>
             </div>
           </div>
@@ -46,8 +46,7 @@ export function Footer() {
 
         <div className="border-t pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-muted-foreground gap-4">
           <p>
-            © {new Date().getFullYear()} DIGISHOP Multi-Supplier Marketplace. Hệ
-            thống phân phối sản phẩm số tự động.
+            © {new Date().getFullYear()} DIGISHOP Multi-Supplier Marketplace.
           </p>
           <div className="flex items-center gap-6">
             <Link

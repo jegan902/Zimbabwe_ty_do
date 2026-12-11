@@ -67,7 +67,15 @@ export type PurchaseOutcome =
   | {
       status: "FAILED";
       errorCode: string;
+      /** The supplier's own wording. Admin-facing: orders, logs, reconciliation. */
       message: string;
+      /**
+       * What the customer may read instead of `message`. Supplier wording leaks
+       * operational detail (“số dư không đủ”, “API key sai”) that a buyer cannot
+       * act on, so refusals that really mean “nothing to deliver” carry a plain
+       * out-of-stock sentence here.
+       */
+      customerMessage?: string;
       /** True when the supplier explicitly rejected the request, so no retry is safe. */
       definitive: boolean;
       raw: unknown;

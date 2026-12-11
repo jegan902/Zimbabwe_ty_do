@@ -15,6 +15,7 @@ import {
   ArrowRight,
   TrendingUp,
   Eye,
+  Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -90,13 +91,7 @@ function NextRunCountdown({ target }: { target: string }) {
 }
 
 /** Flat list of SKUs a run touched, with the before/after note recorded server-side. */
-function SyncItemList({
-  items,
-  empty,
-}: {
-  items: any[];
-  empty: string;
-}) {
+function SyncItemList({ items, empty }: { items: any[]; empty: string }) {
   if (items.length === 0) {
     return (
       <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
@@ -145,6 +140,7 @@ export default function AdminSyncPage() {
     syncInterval: number;
     isAutoSyncEnabled: boolean;
     nextSyncAt: string | null;
+    autoSyncPaused?: boolean;
   } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -398,6 +394,10 @@ export default function AdminSyncPage() {
   }
 
   const selectedSupplier = suppliers.find((s) => s.id === selectedSupplierId);
+  // A locked supplier sits outside the scheduler: the settings API reports the
+  // effective state (auto off, no schedule) and refuses writes.
+  const supplierLocked =
+    selectedSupplier?.status === "SUSPENDED" || !!syncSettings?.autoSyncPaused;
   // The list row is enough for the dialog header while the detail request runs.
   const detailLog =
     detailData?.log ?? logs.find((l) => l.id === detailLogId) ?? null;
@@ -453,7 +453,8 @@ export default function AdminSyncPage() {
             ) : (
               <Zap className="h-3.5 w-3.5" />
             )}
-            Đồng bộ TẤT CẢ NCC ({suppliers.length})
+            Đồng bộ TẤT CẢ NCC (
+            {suppliers.filter((s: any) => s.status !== "SUSPENDED").length})
           </Button>
 
           <Link href="/admin/products">
@@ -497,6 +498,14 @@ export default function AdminSyncPage() {
                   {selectedSupplier.productCount || 0} sản phẩm
                 </Badge>
               )}
+              {supplierLocked && (
+                <Badge
+                  variant="outline"
+                  className="gap-1 border-destructive/40 bg-destructive/10 text-[10px] font-bold text-destructive"
+                >
+                  <Lock className="h-3 w-3" /> Đang bị khoá · ngừng đồng bộ
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -504,12 +513,19 @@ export default function AdminSyncPage() {
         <div className="flex items-center gap-2">
           <Button
             onClick={handleSyncSelected}
-            disabled={syncing}
+            disabled={syncing || supplierLocked}
+            title={
+              supplierLocked
+                ? "Nhà cung cấp đang bị khoá — mở khoá trước khi đồng bộ"
+                : undefined
+            }
             size="sm"
             className="font-bold text-xs gap-1.5 shadow-sm"
           >
             {syncing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : supplierLocked ? (
+              <Lock className="h-3.5 w-3.5" />
             ) : (
               <Play className="h-3.5 w-3.5" />
             )}
@@ -528,7 +544,7 @@ export default function AdminSyncPage() {
                 Cấu hình tự động đồng bộ (Background Worker)
               </h3>
             </div>
-            {syncSettings.nextSyncAt && (
+            {!supplierLocked && syncSettings.nextSyncAt && (
               <span className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1">
                 <Clock className="h-3 w-3" /> Lần chạy kế tiếp của{" "}
                 <span className="font-semibold text-foreground">
@@ -546,8 +562,9 @@ export default function AdminSyncPage() {
             {!syncSettings.isAutoSyncEnabled && (
               <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                 <Clock className="h-3 w-3" />{" "}
-                {selectedSupplier?.name ?? "NCC đang chọn"} không có lịch tự
-                chạy (đang tắt)
+                {supplierLocked
+                  ? `${selectedSupplier?.name ?? "NCC đang chọn"} đang bị khoá — hệ thống ngừng đồng bộ, không có lịch chạy`
+                  : `${selectedSupplier?.name ?? "NCC đang chọn"} không có lịch tự chạy (đang tắt)`}
               </span>
             )}
           </div>
@@ -559,6 +576,12 @@ export default function AdminSyncPage() {
               </label>
               <button
                 type="button"
+                disabled={supplierLocked}
+                title={
+                  supplierLocked
+                    ? "Nhà cung cấp đang bị khoá — mở khoá trước khi bật đồng bộ tự động"
+                    : undefined
+                }
                 onClick={() =>
                   setSyncSettings({
                     ...syncSettings,
@@ -566,18 +589,22 @@ export default function AdminSyncPage() {
                   })
                 }
                 className={`w-full h-9 rounded-lg border px-3 text-xs font-bold text-left flex items-center justify-between transition-colors ${
-                  syncSettings.isAutoSyncEnabled
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600"
-                    : "bg-muted border-muted text-muted-foreground"
+                  supplierLocked
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 cursor-not-allowed"
+                    : syncSettings.isAutoSyncEnabled
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600"
+                      : "bg-muted border-muted text-muted-foreground"
                 }`}
               >
                 <span>
-                  {syncSettings.isAutoSyncEnabled
-                    ? "Đang BẬT tự động"
-                    : "Đang TẮT"}
+                  {supplierLocked
+                    ? "Đang TẮT · NCC bị khoá"
+                    : syncSettings.isAutoSyncEnabled
+                      ? "Đang BẬT tự động"
+                      : "Đang TẮT"}
                 </span>
                 <span
-                  className={`h-2.5 w-2.5 rounded-full ${syncSettings.isAutoSyncEnabled ? "bg-emerald-500" : "bg-muted-foreground"}`}
+                  className={`h-2.5 w-2.5 rounded-full ${supplierLocked ? "bg-amber-500" : syncSettings.isAutoSyncEnabled ? "bg-emerald-500" : "bg-muted-foreground"}`}
                 />
               </button>
             </div>
@@ -593,6 +620,7 @@ export default function AdminSyncPage() {
               </div>
               <select
                 value={syncSettings.syncInterval}
+                disabled={supplierLocked}
                 onChange={(e) =>
                   setSyncSettings({
                     ...syncSettings,
@@ -614,7 +642,12 @@ export default function AdminSyncPage() {
                 size="sm"
                 variant="outline"
                 onClick={handleSaveSettings}
-                disabled={savingSettings}
+                disabled={savingSettings || supplierLocked}
+                title={
+                  supplierLocked
+                    ? "Nhà cung cấp đang bị khoá — mở khoá trước khi đổi cấu hình đồng bộ"
+                    : undefined
+                }
                 className="w-full h-9 text-xs font-bold"
               >
                 {savingSettings && (
@@ -659,6 +692,12 @@ export default function AdminSyncPage() {
               size="sm"
               variant="outline"
               onClick={handleSyncSelected}
+              disabled={supplierLocked}
+              title={
+                supplierLocked
+                  ? "Nhà cung cấp đang bị khoá — mở khoá trước khi đồng bộ"
+                  : undefined
+              }
               className="text-xs font-bold mt-2"
             >
               Kích hoạt lần đồng bộ đầu tiên
@@ -982,7 +1021,9 @@ export default function AdminSyncPage() {
                               <th className="py-2 px-3">Sản phẩm</th>
                               <th className="py-2 px-3 text-right">Giá nhập</th>
                               <th className="py-2 px-3 text-right">Giá bán</th>
-                              <th className="py-2 px-3 text-right">Lợi nhuận</th>
+                              <th className="py-2 px-3 text-right">
+                                Lợi nhuận
+                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y">

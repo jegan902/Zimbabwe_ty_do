@@ -40,7 +40,9 @@ export async function runDueSupplierSyncs(): Promise<{
   const now = new Date();
   const due = await prisma.supplier.findMany({
     where: {
-      status: "ACTIVE",
+      // "Ngừng bán" vẫn phải giữ giá/tồn mới, chỉ "Khoá" mới rời pipeline: nên
+      // bộ lọc là "không bị khoá" chứ không phải "đang bán".
+      status: { not: "SUSPENDED" },
       syncSettings: {
         is: {
           isAutoSyncEnabled: true,

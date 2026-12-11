@@ -3,9 +3,10 @@ import { requireApiAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/utils/db";
 import { createdResponse, successResponse } from "@/lib/utils/response";
 import { apiRoute } from "@/lib/utils/route";
-import { ConflictError, ValidationError } from "@/lib/utils/errors";
+import { ValidationError } from "@/lib/utils/errors";
 import { computeSellingPrice, d } from "@/lib/utils/money";
 import { invalidateProductCache } from "@/lib/cache/cache";
+import { combineSupplierBlocks } from "@/lib/suppliers/supplier-state";
 import { ProductStatus } from "@prisma/client";
 
 function slugify(text: string): string {
@@ -24,7 +25,10 @@ export const GET = apiRoute(async (request: NextRequest) => {
 
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "20", 10)),
+  );
   const search = searchParams.get("search")?.trim() || "";
   const categoryId = searchParams.get("categoryId") || "";
   const supplierId = searchParams.get("supplierId") || "";
@@ -70,7 +74,15 @@ export const GET = apiRoute(async (request: NextRequest) => {
     };
   }
 
-  const [total, products, categories, suppliers, countActive, countOos, countAuto] = await Promise.all([
+  const [
+    total,
+    products,
+    categories,
+    suppliers,
+    countActive,
+    countOos,
+    countAuto,
+  ] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({
       where,
@@ -93,7 +105,12 @@ export const GET = apiRoute(async (request: NextRequest) => {
                 status: true,
                 normalizedStatus: true,
                 supplier: {
-                  select: { id: true, name: true, adapterKey: true },
+                  select: {
+                    id: true,
+                    name: true,
+                    adapterKey: true,
+                    status: true,
+                  },
                 },
               },
             },
@@ -128,6 +145,11 @@ export const GET = apiRoute(async (request: NextRequest) => {
       : "0";
 
     const activeMapping = p.mappings.find((m) => m.isActive) || p.mappings[0];
+    // Không còn nguồn nào đang bán → dù trạng thái sản phẩm là gì thì nó cũng
+    // không bán được. Danh sách nói rõ lý do thay vì chỉ hiện "Hết hàng".
+    const supplierBlock = combineSupplierBlocks(
+      p.mappings.map((m) => m.supplierProduct?.supplier?.status),
+    );
 
     return {
       id: p.id,
@@ -156,10 +178,12 @@ export const GET = apiRoute(async (request: NextRequest) => {
             id: activeMapping.supplierProduct.supplier.id,
             name: activeMapping.supplierProduct.supplier.name,
             adapterKey: activeMapping.supplierProduct.supplier.adapterKey,
+            status: activeMapping.supplierProduct.supplier.status,
             supplierProductId: activeMapping.supplierProduct.supplierProductId,
             supplierCost: activeMapping.supplierProduct.supplierCost.toString(),
           }
         : null,
+      supplierBlock,
       mappingsCount: p.mappings.length,
     };
   });
@@ -225,7 +249,8 @@ export const POST = apiRoute(async (request: NextRequest) => {
     isHidden?: boolean;
   }) || {};
 
-  if (!name?.trim()) throw new ValidationError("Tên sản phẩm không được để trống");
+  if (!name?.trim())
+    throw new ValidationError("Tên sản phẩm không được để trống");
 
   let slug = customSlug?.trim() ? slugify(customSlug) : slugify(name);
   if (!slug) slug = `sp-${Date.now()}`;
@@ -244,7 +269,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
     finalSellingPrice = computeSellingPrice(
       costDecimal,
       profitType === "FIXED" ? "FIXED" : "PERCENTAGE",
-      profitValue.toString()
+      profitValue.toString(),
     ).toFixed(2);
   }
 

@@ -130,6 +130,8 @@ export async function handleGetProductDetail(request: NextRequest) {
       OR: [{ id: productId }, { slug: productId }],
       status: "ACTIVE",
       isHidden: false,
+      // Pausing the category pauses its products for partners too.
+      AND: [{ OR: [{ categoryId: null }, { category: { status: "ACTIVE" } }] }],
     },
     include: {
       category: {

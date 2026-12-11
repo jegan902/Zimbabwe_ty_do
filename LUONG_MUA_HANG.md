@@ -152,16 +152,17 @@ sequenceDiagram
   - `SUCCESS`: Đối tác đã nhận tiền và xuất danh sách tài khoản / mã code.
   - `FAILED`: Đối tác từ chối giao dịch (hết hàng, sản phẩm ngừng bán, lỗi tham số).
   - `UNKNOWN`: Mất kết nối, timeout mạng, HTTP 500, không thể biết chắc đối tác đã trừ tiền hay chưa.
+- Trong nhánh `FAILED`, bộ phân tích so khớp nội dung đối tác trả về để nhận diện hai nguyên nhân thực sự chỉ có nghĩa "chưa giao được hàng": số dư quỹ của shop tại NCC không đủ (`SUPPLIER_INSUFFICIENT_BALANCE`) và hết hàng (`OUT_OF_STOCK`). Cả hai đều kèm `customerMessage = "Sản phẩm này đã hết hàng"` để khách chỉ đọc một câu duy nhất, xử lý được; câu gốc của NCC vẫn giữ ở `message`/`errorDetails` cho admin và đối soát. Các từ chối khác (sai API key, sai tham số, coupon) trả nguyên văn.
 
 ---
 
 ## 4. Bảng Xử Lý Kết Quả & Trạng Thái Tài Chính
 
-| Kịch Bản                           | Trạng Thái Đơn Hàng | Thao Tác Ví Khách Hàng                                                                        | Thao Tác Dữ Liệu Bàn Giao                                                           | Quỹ Tiền Của Shop Tại NCC                                           |
-| ---------------------------------- | ------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Thành Công (`SUCCESS`)**         | `SUCCESS`           | **Chốt trừ tiền (`captureFunds`):** Giảm `balance` thực tế, trừ giải tỏa `reservedBalance`.   | Mã hóa `AES-256-GCM` từng dòng tài khoản/bản quyền, lưu vào bảng `OrderCredential`. | Trừ `totalCost` trong `SupplierBalance.balance`, tăng `totalSpent`. |
-| **Thất Bại (`FAILED`)**            | `FAILED`            | **Hủy giữ tiền (`releaseFunds`):** Trả lại `reservedBalance` về số dư khả dụng ngay tức khắc. | Không lưu dữ liệu; ghi nhận chi tiết lỗi vào `errorDetails`.                        | Giữ nguyên, không thay đổi.                                         |
-| **Mất Mạng / Timeout (`UNKNOWN`)** | `RECONCILIATION`    | **Giữ nguyên trạng thái khóa tiền:** Không trừ và không trả lại để tránh tổn thất kép.        | Không lưu credential; chờ tiến trình đối soát tự động xử lý.                        | Đánh dấu đơn cần đối soát số dư.                                    |
+| Kịch Bản                           | Trạng Thái Đơn Hàng | Thao Tác Ví Khách Hàng                                                                        | Thao Tác Dữ Liệu Bàn Giao                                                                     | Quỹ Tiền Của Shop Tại NCC                                           |
+| ---------------------------------- | ------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Thành Công (`SUCCESS`)**         | `SUCCESS`           | **Chốt trừ tiền (`captureFunds`):** Giảm `balance` thực tế, trừ giải tỏa `reservedBalance`.   | Mã hóa `AES-256-GCM` từng dòng tài khoản/bản quyền, lưu vào bảng `OrderCredential`.           | Trừ `totalCost` trong `SupplierBalance.balance`, tăng `totalSpent`. |
+| **Thất Bại (`FAILED`)**            | `FAILED`            | **Hủy giữ tiền (`releaseFunds`):** Trả lại `reservedBalance` về số dư khả dụng ngay tức khắc. | Không lưu dữ liệu; ghi nhận chi tiết lỗi vào `errorDetails` (nguyên văn NCC, chỉ admin thấy). | Giữ nguyên, không thay đổi.                                         |
+| **Mất Mạng / Timeout (`UNKNOWN`)** | `RECONCILIATION`    | **Giữ nguyên trạng thái khóa tiền:** Không trừ và không trả lại để tránh tổn thất kép.        | Không lưu credential; chờ tiến trình đối soát tự động xử lý.                                  | Đánh dấu đơn cần đối soát số dư.                                    |
 
 ---
 

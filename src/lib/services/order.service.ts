@@ -702,7 +702,11 @@ export async function checkoutDirect(
       await releaseFundsTx(tx, {
         userId: input.userId,
         orderId: order.id,
-        reason: outcome.message,
+        // The ledger line is shown to the buyer, so it repeats the same sentence
+        // they were given. The supplier's wording stays in `errorDetails`.
+        reason: outcome.customerMessage
+          ? `Giải phóng tiền giữ chỗ: ${outcome.customerMessage}`
+          : undefined,
       });
 
       if (product.stock !== null) {
@@ -733,7 +737,12 @@ export async function checkoutDirect(
       payload: { status: "FAILED", orderCode },
     });
 
-    throw new ConflictError(`Đặt hàng không thành công: ${outcome.message}`);
+    // The stored details keep the supplier's own wording for admins; the buyer
+    // only reads the curated sentence when the classifier produced one.
+    throw new ConflictError(
+      outcome.customerMessage ??
+        `Đặt hàng không thành công: ${outcome.message}`,
+    );
   } else {
     // UNKNOWN - Must Reconcile, DO NOT release, DO NOT double charge
     await prisma.$transaction(async (tx) => {

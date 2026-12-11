@@ -13,6 +13,7 @@ import { decryptData } from "@/lib/utils/crypto";
 import { SupplierUnavailableError } from "@/lib/utils/errors";
 import logger from "@/lib/utils/logger";
 import { INTERNAL_ADAPTER_KEY } from "../internal";
+import { CUSTOMER_OUT_OF_STOCK_MESSAGE } from "../purchase-result";
 
 /**
  * `decipher.final()` reports "Unsupported state or unable to authenticate data"
@@ -251,6 +252,7 @@ export class InternalStockAdapter implements SupplierAdapter {
             status: "FAILED" as const,
             errorCode: "OUT_OF_STOCK",
             message: "Kho tài khoản không đủ số lượng cho đơn hàng này",
+            customerMessage: CUSTOMER_OUT_OF_STOCK_MESSAGE,
             definitive: true,
             raw: { available: rows.length, requested: request.quantity },
           };

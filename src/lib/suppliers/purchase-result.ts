@@ -1,5 +1,11 @@
 import type { PurchaseOutcome } from "./supplier.interface";
-import { asRecord, describeShape, findArray, getField, pickString } from "./parse";
+import {
+  asRecord,
+  describeShape,
+  findArray,
+  getField,
+  pickString,
+} from "./parse";
 
 /**
  * Purchase-response classification.
@@ -16,7 +22,74 @@ import { asRecord, describeShape, findArray, getField, pickString } from "./pars
 
 export function looksLikeHtml(text: string): boolean {
   const head = text.trimStart().slice(0, 200).toLowerCase();
-  return head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<?php");
+  return (
+    head.startsWith("<!doctype") ||
+    head.startsWith("<html") ||
+    head.startsWith("<?php")
+  );
+}
+
+/**
+ * The only sentence a customer may read when the supplier delivered nothing.
+ * Wording is per-provider (and sometimes unaccented), so the real reason lives
+ * in the error code and in `errorDetails`; the buyer gets something actionable.
+ */
+export const CUSTOMER_OUT_OF_STOCK_MESSAGE = "Sản phẩm này đã hết hàng";
+
+export type RejectionReason = "OUT_OF_STOCK" | "SUPPLIER_INSUFFICIENT_BALANCE";
+
+// Matched against `normalise()`d text, hence no diacritics here.
+const STOCK_HINTS = [
+  "het hang",
+  "out of stock",
+  "out_of_stock",
+  "sold out",
+  "khong du so luong",
+  "khong du hang",
+];
+
+// “Our account at the supplier is empty”, not “the customer is short of money”.
+const BALANCE_HINTS = [
+  "so du",
+  "balance",
+  "insufficient",
+  "not enough",
+  "het tien",
+  "khong du tien",
+];
+
+function normalise(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+}
+
+/**
+ * Recognises supplier refusals that mean “cannot deliver right now”. Anything
+ * else (bad API key, wrong parameters, coupon) stays as the supplier said it.
+ */
+export function classifyRejection(
+  message: string | null | undefined,
+): RejectionReason | null {
+  if (!message) return null;
+  const text = normalise(message);
+  // Stock first: “not enough stock” also contains a balance hint.
+  if (STOCK_HINTS.some((hint) => text.includes(hint))) return "OUT_OF_STOCK";
+  if (BALANCE_HINTS.some((hint) => text.includes(hint))) {
+    return "SUPPLIER_INSUFFICIENT_BALANCE";
+  }
+  return null;
+}
+
+/** `{ errorCode, customerMessage }` for a rejection the buyer should not read raw. */
+function describeRejection(
+  message: string,
+): { errorCode: RejectionReason; customerMessage: string } | null {
+  const reason = classifyRejection(message);
+  if (!reason) return null;
+  return { errorCode: reason, customerMessage: CUSTOMER_OUT_OF_STOCK_MESSAGE };
 }
 
 function decode(text: string): { json: unknown; isJson: boolean } {
@@ -51,7 +124,7 @@ function extractCredentials(payload: unknown): string[] {
 export function classifyPurchaseResponse(
   status: number,
   text: string,
-  expectedQuantity: number
+  expectedQuantity: number,
 ): PurchaseOutcome {
   // Definitive client-side rejections: no order can have been created.
   if (status === 400 || status === 401 || status === 403 || status === 422) {
@@ -74,10 +147,13 @@ export function classifyPurchaseResponse(
       }
     }
 
+    const rejection = describeRejection(message);
+
     return {
       status: "FAILED",
-      errorCode: `SUPPLIER_HTTP_${status}`,
+      errorCode: rejection?.errorCode ?? `SUPPLIER_HTTP_${status}`,
       message,
+      customerMessage: rejection?.customerMessage,
       definitive: true,
       raw: { status, text: text.slice(0, 500) },
     };
@@ -134,7 +210,9 @@ export function classifyPurchaseResponse(
   }
 
   const rawStatus = pickString(record, ["status", "success", "code", "error"]);
-  const message = pickString(record, ["msg", "message", "error", "error_message"]) ?? undefined;
+  const message =
+    pickString(record, ["msg", "message", "error", "error_message"]) ??
+    undefined;
   const statusText = (rawStatus ?? "").toLowerCase();
 
   const explicitFailure =
@@ -142,13 +220,23 @@ export function classifyPurchaseResponse(
     getField(record, ["success"]) === false;
 
   const supplierOrderId =
-    pickString(record, ["trans_id", "transId", "transaction_id", "order_id", "orderId"]) ?? null;
+    pickString(record, [
+      "trans_id",
+      "transId",
+      "transaction_id",
+      "order_id",
+      "orderId",
+    ]) ?? null;
 
   if (explicitFailure) {
+    const rejectionMessage = message ?? "Nhà cung cấp báo giao dịch thất bại";
+    const rejection = describeRejection(rejectionMessage);
+
     return {
       status: "FAILED",
-      errorCode: "SUPPLIER_REJECTED",
-      message: message ?? "Nhà cung cấp báo giao dịch thất bại",
+      errorCode: rejection?.errorCode ?? "SUPPLIER_REJECTED",
+      message: rejectionMessage,
+      customerMessage: rejection?.customerMessage,
       definitive: true,
       raw: { status: rawStatus, hasOrderId: Boolean(supplierOrderId) },
     };

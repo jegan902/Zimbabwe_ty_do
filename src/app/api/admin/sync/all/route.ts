@@ -9,7 +9,9 @@ export const POST = apiRoute(async (request: NextRequest) => {
   await requireApiAdmin(request);
 
   const activeSuppliers = await prisma.supplier.findMany({
-    where: { status: "ACTIVE" },
+    // Nhà cung cấp "ngừng bán" vẫn được đồng bộ để giữ giá/tồn mới; chỉ "khoá"
+    // mới bị loại khỏi lần chạy hàng loạt này.
+    where: { status: { not: "SUSPENDED" } },
     select: { id: true, name: true, adapterKey: true },
     orderBy: { priority: "asc" },
   });
@@ -21,7 +23,7 @@ export const POST = apiRoute(async (request: NextRequest) => {
         results: [],
         summary: { totalProducts: 0, newProducts: 0, updatedProducts: 0, priceChangedProducts: 0, failedProducts: 0 },
       },
-      "Không có nhà cung cấp nào đang ở trạng thái ACTIVE"
+      "Không có nhà cung cấp nào đang hoạt động để đồng bộ"
     );
   }
 

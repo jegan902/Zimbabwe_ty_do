@@ -240,15 +240,17 @@ export default function AdminStockPage() {
       if (!res.ok)
         throw new Error(json.message || "Không đổi được trạng thái bán");
 
-      toast.success(
-        isStopped
-          ? `Đã mở bán "${product.name}"`
-          : `Đã dừng bán "${product.name}"`,
-      );
-      if (isStopped && product.available === 0) {
-        toast.warning(
-          "Sản phẩm chưa có tài khoản trong kho nên khách vẫn thấy hết hàng.",
-        );
+      // Gỡ đóng băng không có nghĩa là bán được: hết nguồn cung thì vẫn Hết hàng.
+      if (isStopped) {
+        if (json.data?.status === "OUT_OF_STOCK") {
+          toast.warning(
+            `Đã cho cập nhật lại "${product.name}" nhưng đang hết nguồn cung — tự mở bán khi có hàng.`,
+          );
+        } else {
+          toast.success(`Đã mở bán "${product.name}"`);
+        }
+      } else {
+        toast.success(`Đã dừng bán "${product.name}"`);
       }
       await loadReport({ silent: true });
     } catch (err) {

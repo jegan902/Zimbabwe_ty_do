@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Loader2,
+  Snowflake,
   DollarSign,
   TrendingUp,
   Layers,
@@ -26,6 +27,8 @@ import {
   EyeOff,
   Star,
   Truck,
+  Lock,
+  PauseCircle,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,6 +44,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import Link from "next/link";
+import { supplierBlockNotice } from "@/lib/suppliers/supplier-state";
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { FilterCombobox } from "@/components/admin/filter-combobox";
@@ -79,16 +83,19 @@ interface ProductItem {
     id: string;
     name: string;
     adapterKey: string;
+    status: string;
     supplierProductId: string;
     supplierCost: string;
   } | null;
+  /** Không còn nguồn nào đang bán → không thể bán, kèm lý do để báo admin. */
+  supplierBlock: "LOCKED" | "STOPPED" | null;
   mappingsCount: number;
 }
 
 const STATUS_FILTER_OPTIONS = [
   { value: "ALL", label: "Tất cả trạng thái" },
   { value: "ACTIVE", label: "Đang mở bán" },
-  { value: "INACTIVE", label: "Tạm ngưng" },
+  { value: "INACTIVE", label: "Không cập nhật" },
   { value: "OUT_OF_STOCK", label: "Hết hàng" },
 ];
 
@@ -97,6 +104,50 @@ const PRICING_MODE_FILTER_OPTIONS = [
   { value: "AUTO", label: "Giá tự động" },
   { value: "MANUAL", label: "Ghim thủ công" },
 ];
+
+// Badge chỉ để ĐỌC trạng thái, không bấm được. Hành động nằm ở cột bên phải:
+// - "Không cập nhật" (đóng băng): không bán và mọi lần đồng bộ đều bỏ qua.
+// - "Ẩn": không bán nhưng vẫn nhận cập nhật giá/tồn từ nhà cung cấp.
+// - Hết hàng: tự động theo nhà cung cấp/kho, lần đồng bộ sau tự mở lại.
+const STATUS_BADGES: Record<
+  ProductItem["status"],
+  { label: string; className: string; dot: string }
+> = {
+  ACTIVE: {
+    label: "Đang bán",
+    className:
+      "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    dot: "bg-emerald-500",
+  },
+  INACTIVE: {
+    label: "Không cập nhật",
+    className:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    dot: "bg-amber-500",
+  },
+  OUT_OF_STOCK: {
+    label: "Hết hàng",
+    className:
+      "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400",
+    dot: "bg-rose-500",
+  },
+  DISCONTINUED: {
+    label: "Ngừng bán",
+    className:
+      "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400",
+    dot: "bg-slate-500",
+  },
+};
+
+/** Giải thích trạng thái khi rê chuột — badge không còn bấm được. */
+const STATUS_HINTS: Record<ProductItem["status"], string> = {
+  ACTIVE: "Đang bán bình thường; đồng bộ nhà cung cấp được cập nhật giá/tồn",
+  INACTIVE:
+    "Đã ngừng cập nhật: không bán và mọi lần đồng bộ đều bỏ qua sản phẩm này",
+  OUT_OF_STOCK:
+    "Hết nguồn cung hoặc tồn kho ≤ 0 — KHÔNG phải đóng băng: vẫn nhận cập nhật giá/tồn và tự mở bán lại khi có hàng",
+  DISCONTINUED: "Đã ngừng kinh doanh",
+};
 
 function AdminProductsPageContent() {
   // `?categoryId=` comes from the category manager so "x sản phẩm" lands on the
@@ -389,10 +440,18 @@ function AdminProductsPageContent() {
     }
   };
 
-  // Toggle Active Status with in-place optimistic update
-  const handleToggleStatus = async (product: ProductItem) => {
-    const nextStatus = product.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    setActionLoading(`toggle-${product.id}`);
+  // Đóng băng sản phẩm: ngừng bán và mọi lần đồng bộ sau đều bỏ qua để giá/tồn
+  // không bị NCC ghi đè. Bấm lần nữa để cho cập nhật và mở bán lại.
+  const handleToggleFreeze = async (product: ProductItem) => {
+    const freezing = product.status !== "INACTIVE";
+    // Gỡ đóng băng chưa chắc bán được ngay: hết tồn kho thì vẫn là Hết hàng.
+    // Server tính lại từ nguồn cung, ở đây chỉ đoán theo tồn kho để đỡ nháy.
+    const nextStatus = freezing
+      ? "INACTIVE"
+      : product.stock !== null && product.stock <= 0
+        ? "OUT_OF_STOCK"
+        : "ACTIVE";
+    setActionLoading(`freeze-${product.id}`);
     setProducts((prev) =>
       prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p)),
     );
@@ -407,8 +466,14 @@ function AdminProductsPageContent() {
         throw new Error(
           json.message || json.error?.message || "Cập nhật trạng thái thất bại",
         );
+      const finalStatus = json.data?.status as ProductItem["status"] | undefined;
       toast.success(
-        `Đã chuyển trạng thái sang ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`,
+        freezing
+          ? `Đã NGỪNG CẬP NHẬT "${product.name}": sản phẩm không bán và đồng bộ sẽ bỏ qua.`
+          : finalStatus === "OUT_OF_STOCK"
+            ? `Đã CHO CẬP NHẬT LẠI "${product.name}": đang hết nguồn cung nên tạm ở trạng thái Hết hàng — tự mở bán khi có hàng.`
+            : `Đã CHO CẬP NHẬT LẠI "${product.name}": lần đồng bộ tới sẽ ghi đè giá/tồn theo nhà cung cấp.`,
+        { duration: 4500 },
       );
       fetchProducts({ silent: true });
     } catch (err: any) {
@@ -427,6 +492,24 @@ function AdminProductsPageContent() {
   // Toggle Hidden with in-place optimistic update
   const handleToggleHidden = async (product: ProductItem) => {
     const nextHidden = !product.isHidden;
+    // Hiện lại sản phẩm mà mọi nguồn đều đang khoá hoặc ngừng bán là vô nghĩa:
+    // nó vẫn không bán được, nên báo đúng việc cần làm thay vì đổi cờ rồi để
+    // khách thấy hết hàng.
+    if (!nextHidden && product.supplierBlock) {
+      toast.error(
+        product.supplierBlock === "LOCKED"
+          ? "Vui lòng mở khoá nhà cung cấp"
+          : "Vui lòng mở bán lại nhà cung cấp",
+        {
+          description:
+            product.supplierBlock === "LOCKED"
+              ? 'Nhà cung cấp của sản phẩm này đang bị khoá. Mở khoá ở trang "Nhà cung cấp" rồi hiện lại sản phẩm.'
+              : 'Nhà cung cấp của sản phẩm này đang ngừng bán. Bấm "Mở bán lại" ở trang "Nhà cung cấp" rồi hiện lại sản phẩm.',
+          duration: 6000,
+        },
+      );
+      return;
+    }
     setActionLoading(`hidden-${product.id}`);
     setProducts((prev) =>
       prev.map((p) =>
@@ -446,8 +529,8 @@ function AdminProductsPageContent() {
         );
       toast.success(
         nextHidden
-          ? "Đã ẩn sản phẩm khỏi trang chủ"
-          : "Đã hiện sản phẩm trên trang chủ",
+          ? "Đã ẩn sản phẩm khỏi trang bán hàng (vẫn nhận cập nhật từ nhà cung cấp)"
+          : "Đã hiện lại sản phẩm trên trang bán hàng",
       );
       fetchProducts({ silent: true });
     } catch (err: any) {
@@ -813,7 +896,7 @@ function AdminProductsPageContent() {
               }
               className="h-8 text-xs font-semibold gap-1 text-emerald-600 hover:text-emerald-700 bg-background"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" /> Mở bán hàng loạt
+              <CheckCircle2 className="h-3.5 w-3.5" /> Cho cập nhật
             </Button>
 
             <Button
@@ -825,7 +908,7 @@ function AdminProductsPageContent() {
               }
               className="h-8 text-xs font-semibold gap-1 text-amber-600 hover:text-amber-700 bg-background"
             >
-              <AlertTriangle className="h-3.5 w-3.5" /> Tạm dừng
+              <AlertTriangle className="h-3.5 w-3.5" /> Không cập nhật
             </Button>
 
             <Button
@@ -961,7 +1044,12 @@ function AdminProductsPageContent() {
                 <th className="px-3 py-2.5 text-right">Giá vốn</th>
                 <th className="px-3 py-2.5 text-right">Giá bán / Lời</th>
                 <th className="px-3 py-2.5 text-center">Tồn kho</th>
-                <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                <th className="px-3 py-2.5 text-center">
+                  Trạng thái
+                  <span className="block text-[10px] font-normal text-muted-foreground">
+                    nút bên dưới = đóng băng
+                  </span>
+                </th>
                 <th className="px-3 py-2.5 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -1100,6 +1188,29 @@ function AdminProductsPageContent() {
                             Tự quản lý kho
                           </span>
                         )}
+                        {p.supplierBlock && (
+                          <Link
+                            href="/admin/suppliers"
+                            className={cn(
+                              "mt-1 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold hover:opacity-80",
+                              p.supplierBlock === "LOCKED"
+                                ? "border-destructive/30 bg-destructive/5 text-destructive"
+                                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+                            )}
+                            title={`${supplierBlockNotice(p.supplierBlock)} — bấm để mở trang nhà cung cấp`}
+                          >
+                            {p.supplierBlock === "LOCKED" ? (
+                              <Lock className="h-2.5 w-2.5 shrink-0" />
+                            ) : (
+                              <PauseCircle className="h-2.5 w-2.5 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {p.supplierBlock === "LOCKED"
+                                ? "Vui lòng mở khoá nhà cung cấp"
+                                : "Nhà cung cấp đang ngừng bán"}
+                            </span>
+                          </Link>
+                        )}
                       </td>
 
                       {/* Cost Column */}
@@ -1156,30 +1267,50 @@ function AdminProductsPageContent() {
                         )}
                       </td>
 
-                      {/* Status Column */}
+                      {/* Status Column — badge chỉ để đọc, nút đóng băng ở ngay dưới */}
                       <td className="px-3 py-3 text-center align-middle">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(p)}
-                          disabled={actionLoading === `toggle-${p.id}`}
-                          className={cn(
-                            "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-60",
-                            p.status === "ACTIVE"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
-                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400",
-                          )}
-                          title="Click để bật/tắt bán"
-                        >
+                        <div className="flex flex-col items-center gap-1">
                           <span
                             className={cn(
-                              "h-1.5 w-1.5 rounded-full",
-                              p.status === "ACTIVE"
-                                ? "bg-emerald-500"
-                                : "bg-amber-500",
+                              "inline-flex cursor-default items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                              STATUS_BADGES[p.status].className,
                             )}
-                          />
-                          {p.status === "ACTIVE" ? "Đang bán" : "Tạm dừng"}
-                        </button>
+                            title={STATUS_HINTS[p.status]}
+                          >
+                            <span
+                              className={cn(
+                                "h-1.5 w-1.5 rounded-full",
+                                STATUS_BADGES[p.status].dot,
+                              )}
+                            />
+                            {STATUS_BADGES[p.status].label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFreeze(p)}
+                            disabled={actionLoading === `freeze-${p.id}`}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-dashed px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-60",
+                              p.status === "INACTIVE"
+                                ? "border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-400"
+                                : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+                            )}
+                            title={
+                              p.status === "INACTIVE"
+                                ? "Đang đóng băng — bấm để cho cập nhật lại và mở bán"
+                                : "Đóng băng: ngừng bán và ngừng cập nhật. Còn Hết hàng thì không cần bấm — sản phẩm hết hàng vẫn nhận cập nhật bình thường."
+                            }
+                          >
+                            {actionLoading === `freeze-${p.id}` ? (
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            ) : (
+                              <Snowflake className="h-2.5 w-2.5" />
+                            )}
+                            {p.status === "INACTIVE"
+                              ? "Cho cập nhật"
+                              : "Không cập nhật"}
+                          </button>
+                        </div>
                       </td>
 
                       {/* Actions Column */}
@@ -1229,9 +1360,11 @@ function AdminProductsPageContent() {
                             disabled={actionLoading === `hidden-${p.id}`}
                             className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             title={
-                              p.isHidden
-                                ? "Hiện trên trang chủ"
-                                : "Ẩn khỏi trang chủ"
+                              p.supplierBlock
+                                ? supplierBlockNotice(p.supplierBlock)
+                                : p.isHidden
+                                  ? "Hiện lại trên trang bán hàng"
+                                  : "Ẩn khỏi trang bán hàng — vẫn nhận cập nhật giá/tồn từ nhà cung cấp"
                             }
                           >
                             {p.isHidden ? (

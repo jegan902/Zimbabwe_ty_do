@@ -1,5 +1,8 @@
 /**
- * Manual / scheduled entrypoint: mirror all ACTIVE suppliers into the local catalog.
+ * Manual entrypoint: mirror every supplier that is not locked into the local catalog.
+ *
+ * "Ngừng bán" suppliers are still mirrored (giá/tồn luôn mới, sản phẩm không bán),
+ * only "Khoá" suppliers leave the pipeline.
  *
  * Usage:
  *   npx tsx scripts/sync-suppliers.ts
@@ -10,12 +13,12 @@ import { syncSupplierProducts } from "../src/lib/services/supplier.service";
 
 async function main() {
   const suppliers = await prisma.supplier.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: { not: "SUSPENDED" } },
     select: { id: true, name: true, adapterKey: true },
   });
 
   if (suppliers.length === 0) {
-    console.error("No ACTIVE suppliers. Run: npm run db:seed");
+    console.error("No suppliers available (all locked?). Run: npm run db:seed");
     process.exit(1);
   }
 

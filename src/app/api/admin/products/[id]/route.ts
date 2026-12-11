@@ -3,8 +3,13 @@ import { requireApiAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/utils/db";
 import { successResponse } from "@/lib/utils/response";
 import { apiRouteWithParams } from "@/lib/utils/route";
-import { NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { NotFoundError, ValidationError, ConflictError } from "@/lib/utils/errors";
 import { computeSellingPrice, d } from "@/lib/utils/money";
+import {
+  productSupplierBlock,
+  resolveReleaseStatuses,
+} from "@/lib/services/supplier.service";
+import { supplierBlockNotice } from "@/lib/suppliers/supplier-state";
 import {
   invalidateProductCache,
   invalidateProductSlugCache,
@@ -131,7 +136,24 @@ export const PUT = apiRouteWithParams<{ id: string }>(
     if (description !== undefined) updateData.description = description;
     if (image !== undefined) updateData.image = image;
     if (categoryId !== undefined) updateData.categoryId = categoryId || null;
-    if (status !== undefined) updateData.status = status;
+    if (status !== undefined) {
+      // "Cho cập nhật" chỉ gỡ đóng băng. Bán được hay không là do nguồn cung, nên
+      // trả về đúng trạng thái tự động thay vì gán thẳng ACTIVE cho tồn kho 0.
+      updateData.status =
+        status === "ACTIVE" && existing.status !== "ACTIVE"
+          ? ((await resolveReleaseStatuses([id])).get(id) ?? "OUT_OF_STOCK")
+          : status;
+    }
+    if (isHidden === false && existing.isHidden) {
+      // Hiện lại sản phẩm khi nhà cung cấp đang khoá hoặc ngừng bán chỉ tạo ra
+      // một sản phẩm không bán được, nên trả lời bằng đúng câu hướng dẫn.
+      const block = await productSupplierBlock(id);
+      if (block) {
+        throw new ConflictError(
+          `${supplierBlockNotice(block)} trước khi hiện lại sản phẩm`,
+        );
+      }
+    }
     if (isHidden !== undefined) updateData.isHidden = isHidden;
     if (isFeatured !== undefined) updateData.isFeatured = isFeatured;
     if (stock !== undefined)

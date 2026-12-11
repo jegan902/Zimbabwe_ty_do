@@ -11,10 +11,12 @@ export function normalizeSyncInterval(seconds: number): number {
   return DEFAULT_SYNC_INTERVAL;
 }
 
-/** Ensure every ACTIVE supplier has sync settings (auto on, 5 minutes). */
+/** Ensure every supplier that is not locked has sync settings (auto on, 5 minutes). */
 export async function ensureSupplierSyncSettings(): Promise<void> {
   const suppliers = await prisma.supplier.findMany({
-    where: { status: "ACTIVE" },
+    // "Ngừng bán" vẫn được đồng bộ (không bán thôi), nên chỉ loại nhà cung cấp
+    // đang bị khoá khỏi lần tạo cài đặt tự động.
+    where: { status: { not: "SUSPENDED" } },
     select: { id: true, syncSettings: { select: { id: true } } },
   });
 
@@ -53,5 +55,26 @@ export async function scheduleNextSync(supplierId: string, intervalSeconds?: num
       syncInterval: interval,
       nextSyncAt,
     },
+  });
+}
+
+/**
+ * Queue a sync for the next worker tick without touching the configured interval
+ * or the auto-sync toggle (used after a supplier is re-enabled / un-paused).
+ */
+export async function requestImmediateSync(supplierId: string): Promise<void> {
+  const existing = await prisma.supplierSyncSettings.findUnique({
+    where: { supplierId },
+    select: { syncInterval: true },
+  });
+  await prisma.supplierSyncSettings.upsert({
+    where: { supplierId },
+    create: {
+      supplierId,
+      syncInterval: existing?.syncInterval ?? DEFAULT_SYNC_INTERVAL,
+      isAutoSyncEnabled: true,
+      nextSyncAt: new Date(),
+    },
+    update: { nextSyncAt: new Date() },
   });
 }

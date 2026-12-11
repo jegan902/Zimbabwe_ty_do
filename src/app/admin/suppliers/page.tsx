@@ -17,6 +17,9 @@ import {
   Power,
   Eye,
   EyeOff,
+  Lock,
+  LockOpen,
+  PauseCircle,
   Wallet,
   Clock,
   Package,
@@ -135,6 +138,10 @@ export default function AdminSuppliersPage() {
   const [editingSupplier, setEditingSupplier] = useState<any>(null);
   const [newBalance, setNewBalance] = useState("");
   const [newThreshold, setNewThreshold] = useState("");
+
+  // Unlock dialog: "đặt lại" hay "giữ nguyên" các thay đổi thủ công (Ẩn / Không cập nhật)
+  const [unlockTarget, setUnlockTarget] = useState<any>(null);
+  const [unlockMode, setUnlockMode] = useState<"keep" | "reset">("keep");
 
   // Edit config / API Key modal
   const [configSupplier, setConfigSupplier] = useState<any>(null);
@@ -518,47 +525,118 @@ export default function AdminSuppliersPage() {
     }
   };
 
-  const handleToggleStatus = async (supplier: any) => {
-    const isStopping = supplier.status === "ACTIVE";
-    const nextStatus = isStopping ? "INACTIVE" : "ACTIVE";
+  const applySupplierStatus = async (
+    supplier: any,
+    nextStatus: "ACTIVE" | "INACTIVE" | "SUSPENDED",
+    options?: { resetOverrides?: boolean },
+  ) => {
+    const res = await fetch(`/api/admin/suppliers/${supplier.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: nextStatus, ...options }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        json.message || json.error?.message || "Cập nhật trạng thái thất bại",
+      );
+    }
+    return json.data as {
+      status: string;
+      overrides?: { released: number; products: number };
+    };
+  };
 
+  const handleStopSelling = async (supplier: any) => {
     if (
-      isStopping &&
       !confirm(
-        `Bạn có chắc chắn muốn NGỪNG BÁN toàn bộ sản phẩm của "${supplier.name}"?\n\nToàn bộ sản phẩm thuộc nhà cung cấp này sẽ bị ẨN khỏi trang bán hàng và khách hàng không thể tìm kiếm hay mua được nữa.`,
+        `Bạn có chắc chắn muốn NGỪNG BÁN toàn bộ sản phẩm của "${supplier.name}"?\n\nSản phẩm chuyển sang Hết hàng và biến mất khỏi trang bán hàng. Quyết định Ẩn / Không cập nhật bạn đã đặt trên từng sản phẩm vẫn được giữ nguyên.`,
       )
     ) {
       return;
     }
 
-    // Optimistic update
-    setSuppliers((prev) =>
-      prev.map((s) =>
-        s.id === supplier.id ? { ...s, status: nextStatus } : s,
-      ),
-    );
-
     setActionLoading(`toggle-${supplier.id}`);
     try {
-      const res = await fetch(`/api/admin/suppliers/${supplier.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+      await applySupplierStatus(supplier, "INACTIVE");
+      toast.warning(
+        `Đã NGỪNG BÁN "${supplier.name}". Sản phẩm chuyển sang Hết hàng và không thể mua nữa.`,
+        { duration: 4000 },
+      );
+      fetchSuppliers({ silent: true });
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleLockSupplier = async (supplier: any) => {
+    if (
+      !confirm(
+        `KHOÁ nhà cung cấp "${supplier.name}"?\n\nToàn bộ sản phẩm của nhà cung cấp này sẽ ngừng bán và hệ thống ngừng đồng bộ dữ liệu từ họ cho tới khi bạn mở khoá.`,
+      )
+    ) {
+      return;
+    }
+
+    setActionLoading(`lock-${supplier.id}`);
+    try {
+      await applySupplierStatus(supplier, "SUSPENDED");
+      toast.warning(
+        `Đã KHOÁ "${supplier.name}". Sản phẩm ngừng bán và ngừng đồng bộ cho tới khi mở khoá.`,
+        { duration: 5000 },
+      );
+      fetchSuppliers({ silent: true });
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const openUnlockDialog = (supplier: any) => {
+    setUnlockMode("keep");
+    setUnlockTarget(supplier);
+  };
+
+  /**
+   * Unlock = chọn "đặt lại" hoặc "giữ nguyên" các quyết định Ẩn / Không cập nhật,
+   * rồi kéo dữ liệu mới từ nhà cung cấp về. Thứ tự này quan trọng: reset chạy
+   * trước, nên lần đồng bộ đầu tiên đã thấy đúng trạng thái mong muốn.
+   */
+  const handleUnlock = async () => {
+    const target = unlockTarget;
+    if (!target) return;
+
+    const reset = unlockMode === "reset";
+    setActionLoading(`unlock-${target.id}`);
+    try {
+      const unlocked = await applySupplierStatus(target, "ACTIVE", {
+        resetOverrides: reset,
       });
-      const json = await res.json();
-      if (!res.ok)
-        throw new Error(
-          json.message || json.error?.message || "Cập nhật trạng thái thất bại",
-        );
-      if (nextStatus === "INACTIVE") {
+      setUnlockTarget(null);
+
+      const released = unlocked.overrides?.released ?? 0;
+      const prefix = reset
+        ? `Đã mở khoá "${target.name}" và đặt lại ${released} thay đổi thủ công`
+        : `Đã mở khoá "${target.name}", giữ nguyên thay đổi thủ công`;
+
+      const syncRes = await fetch(`/api/admin/suppliers/${target.id}/sync`, {
+        method: "POST",
+      });
+      const syncJson = await syncRes.json();
+      if (!syncRes.ok) {
         toast.warning(
-          `Đã NGỪNG BÁN "${supplier.name}". Toàn bộ sản phẩm của nhà cung cấp này đã được ẨN khỏi trang bán hàng!`,
-          { duration: 4000 },
+          `${prefix}. Đồng bộ thất bại: ${
+            syncJson.message || syncJson.error?.message || "lỗi không xác định"
+          }`,
+          { duration: 7000 },
         );
       } else {
         toast.success(
-          `Đã MỞ BÁN LẠI "${supplier.name}". Sản phẩm đã được hiển thị trở lại trên trang bán hàng!`,
-          { duration: 4000 },
+          `${prefix}. Đồng bộ xong: ${syncJson.data.newProducts} mới, ${syncJson.data.updatedProducts} cập nhật, ${syncJson.data.priceChangedProducts} đổi giá.`,
+          { duration: 6000 },
         );
       }
       fetchSuppliers({ silent: true });
@@ -806,7 +884,10 @@ export default function AdminSuppliersPage() {
               : 0;
           const isTesting = actionLoading === `test-${s.id}`;
           const isSyncing = actionLoading === `sync-${s.id}`;
-          const isToggling = actionLoading === `toggle-${s.id}`;
+          const isToggling =
+            actionLoading === `toggle-${s.id}` ||
+            actionLoading === `lock-${s.id}` ||
+            actionLoading === `unlock-${s.id}`;
           const isDeleting = actionLoading === `delete-${s.id}`;
 
           return (
@@ -849,13 +930,21 @@ export default function AdminSuppliersPage() {
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                           Đang bán
                         </Badge>
+                      ) : s.status === "SUSPENDED" ? (
+                        <Badge
+                          variant="outline"
+                          className="h-5 gap-1 border-destructive/40 bg-destructive/15 text-[10px] font-bold text-destructive"
+                        >
+                          <Lock className="h-3 w-3" />
+                          Đã khoá · ngừng đồng bộ
+                        </Badge>
                       ) : (
                         <Badge
                           variant="outline"
-                          className="h-5 gap-1 border-destructive/30 bg-destructive/10 text-[10px] font-bold text-destructive"
+                          className="h-5 gap-1 border-amber-500/30 bg-amber-500/10 text-[10px] font-bold text-amber-700 dark:text-amber-400"
                         >
-                          <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
-                          Ngừng bán · ẩn khỏi web
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                          Ngừng bán · vẫn đồng bộ
                         </Badge>
                       )}
                       <Badge
@@ -924,7 +1013,12 @@ export default function AdminSuppliersPage() {
                   <Button
                     size="sm"
                     onClick={() => handleSyncNow(s.id)}
-                    disabled={isSyncing}
+                    disabled={isSyncing || s.status === "SUSPENDED"}
+                    title={
+                      s.status === "SUSPENDED"
+                        ? "Nhà cung cấp đang bị khoá — mở khoá trước khi đồng bộ"
+                        : undefined
+                    }
                     className="h-8 gap-1.5 text-xs font-bold shadow-sm"
                   >
                     {isSyncing ? (
@@ -938,6 +1032,40 @@ export default function AdminSuppliersPage() {
               </div>
 
               <div className="space-y-4 px-5 py-5">
+                {s.status === "INACTIVE" && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-3">
+                    <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                        Nhà cung cấp đang ngừng bán
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        Sản phẩm của nhà cung cấp này không bán được và không
+                        thể hiện lại trên trang bán hàng. Giá/tồn vẫn được đồng
+                        bộ bình thường. Bấm “Mở bán lại” để đưa toàn bộ sản phẩm
+                        trở lại theo nguồn cung hiện có.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {s.status === "SUSPENDED" && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-3">
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-destructive">
+                        Nhà cung cấp đang bị khoá
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        Toàn bộ sản phẩm của nhà cung cấp này ngừng bán và hệ
+                        thống ngừng đồng bộ. Bấm “Mở khoá” để chọn đặt lại hay
+                        giữ nguyên các thay đổi thủ công, sau đó hệ thống cập
+                        nhật lại từ nhà cung cấp.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Intermediary account */}
                 <div
                   className={cn(
@@ -1171,32 +1299,58 @@ export default function AdminSuppliersPage() {
                     <Settings className="h-3.5 w-3.5" /> API Key &amp; NCC
                   </Button>
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleToggleStatus(s)}
-                    disabled={isToggling}
-                    className={cn(
-                      "h-8 gap-1.5 text-xs font-bold",
-                      s.status === "ACTIVE"
-                        ? "border-destructive/30 text-destructive hover:bg-destructive/10"
-                        : "border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400",
-                    )}
-                    title={
-                      s.status === "ACTIVE"
-                        ? "Ngừng bán và ẩn toàn bộ sản phẩm của nhà cung cấp này khỏi trang web"
-                        : "Mở bán lại và hiển thị sản phẩm trên trang web"
-                    }
-                  >
-                    {isToggling ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : s.status === "ACTIVE" ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
-                    {s.status === "ACTIVE" ? "Ngừng bán" : "Mở bán lại"}
-                  </Button>
+                  {s.status === "ACTIVE" ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleStopSelling(s)}
+                        disabled={isToggling}
+                        className="h-8 gap-1.5 text-xs font-bold border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+                        title="Ngừng bán toàn bộ sản phẩm của nhà cung cấp này (vẫn đồng bộ giá/tồn)"
+                      >
+                        {isToggling ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        )}
+                        Ngừng bán
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleLockSupplier(s)}
+                        disabled={isToggling}
+                        className="h-8 gap-1.5 text-xs font-bold border-destructive/40 text-destructive hover:bg-destructive/10"
+                        title="Khoá nhà cung cấp: ngừng bán và ngừng đồng bộ cho tới khi mở khoá"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        Khoá
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openUnlockDialog(s)}
+                      disabled={isToggling}
+                      className="h-8 gap-1.5 text-xs font-bold border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                      title={
+                        s.status === "SUSPENDED"
+                          ? "Mở khoá: chọn đặt lại hay giữ nguyên thay đổi thủ công rồi đồng bộ lại"
+                          : "Mở bán lại: chọn đặt lại hay giữ nguyên thay đổi thủ công rồi đồng bộ lại"
+                      }
+                    >
+                      {isToggling ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : s.status === "SUSPENDED" ? (
+                        <LockOpen className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                      {s.status === "SUSPENDED" ? "Mở khoá" : "Mở bán lại"}
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1631,6 +1785,107 @@ export default function AdminSuppliersPage() {
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
                 Lưu cài đặt
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Unlock dialog: đặt lại hay giữ nguyên các thay đổi thủ công */}
+      {unlockTarget && (
+        <Dialog
+          open={true}
+          onOpenChange={() => {
+            if (actionLoading !== `unlock-${unlockTarget.id}`) {
+              setUnlockTarget(null);
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                <LockOpen className="h-4 w-4 shrink-0 text-emerald-600" />
+                {unlockTarget.status === "SUSPENDED"
+                  ? "Mở khoá"
+                  : "Mở bán lại"}{" "}
+                <span className="truncate">“{unlockTarget.name}”</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed">
+                Chọn cách xử lý các thay đổi thủ công (Ẩn / Không cập nhật) trên
+                sản phẩm của nhà cung cấp này. Sau đó hệ thống đồng bộ lại toàn
+                bộ sản phẩm từ nhà cung cấp.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-2 py-1">
+              {[
+                {
+                  value: "keep" as const,
+                  title: "Giữ nguyên thay đổi hiện tại",
+                  description:
+                    "Sản phẩm đang Ẩn vẫn Ẩn, sản phẩm đang Không cập nhật vẫn đóng băng. Chỉ sản phẩm đủ nguồn cung được mở bán lại.",
+                },
+                {
+                  value: "reset" as const,
+                  title: "Đặt lại thay đổi thủ công",
+                  description:
+                    "Bỏ mọi trạng thái Ẩn / Không cập nhật trên sản phẩm của nhà cung cấp này; trạng thái được tính lại hoàn toàn theo dữ liệu nhà cung cấp.",
+                },
+              ].map((option) => {
+                const active = unlockMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setUnlockMode(option.value)}
+                    className={cn(
+                      "w-full rounded-xl border px-3.5 py-3 text-left transition-colors",
+                      active
+                        ? "border-primary/40 bg-primary/5"
+                        : "border-border bg-card hover:bg-muted/50",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                          active
+                            ? "border-primary"
+                            : "border-muted-foreground/40",
+                        )}
+                      >
+                        {active && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                        )}
+                      </span>
+                      <span className="text-xs font-bold">{option.title}</span>
+                    </span>
+                    <span className="mt-1 block pl-6 text-[11px] leading-relaxed text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setUnlockTarget(null)}
+                disabled={actionLoading === `unlock-${unlockTarget.id}`}
+              >
+                Hủy
+              </Button>
+              <Button
+                onClick={handleUnlock}
+                disabled={actionLoading === `unlock-${unlockTarget.id}`}
+              >
+                {actionLoading === `unlock-${unlockTarget.id}` && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
+                {unlockTarget.status === "SUSPENDED"
+                  ? "Mở khoá & đồng bộ"
+                  : "Mở bán lại & đồng bộ"}
               </Button>
             </DialogFooter>
           </DialogContent>

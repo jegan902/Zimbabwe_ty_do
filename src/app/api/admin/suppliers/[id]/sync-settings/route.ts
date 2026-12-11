@@ -3,28 +3,49 @@ import { requireApiAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/utils/db";
 import { successResponse } from "@/lib/utils/response";
 import { apiRouteWithParams } from "@/lib/utils/route";
-import { NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/utils/errors";
 import {
   DEFAULT_SYNC_INTERVAL,
   normalizeSyncInterval,
 } from "@/lib/jobs/sync-settings";
+import {
+  SUPPLIER_LOCKED_NOTICE,
+  isSupplierLocked,
+} from "@/lib/suppliers/supplier-state";
 
 export const GET = apiRouteWithParams<{ id: string }>(async (request: NextRequest, { params }) => {
   await requireApiAdmin(request);
   const { id } = await params;
 
+  const supplier = await prisma.supplier.findUnique({
+    where: { id },
+    select: { status: true },
+  });
+  if (!supplier) throw new NotFoundError("Không tìm thấy nhà cung cấp");
+
   const settings = await prisma.supplierSyncSettings.findUnique({
     where: { supplierId: id },
   });
 
-  return successResponse(
-    settings || {
-      supplierId: id,
-      syncInterval: 300,
-      isAutoSyncEnabled: true,
-      nextSyncAt: null,
-    }
-  );
+  const base = settings ?? {
+    supplierId: id,
+    syncInterval: DEFAULT_SYNC_INTERVAL,
+    isAutoSyncEnabled: true,
+    nextSyncAt: null,
+  };
+
+  // A locked supplier is out of the scheduler, so report the effective state:
+  // echoing `isAutoSyncEnabled: true` plus a countdown would promise runs that
+  // never happen. The stored flag is kept and applies again after unlocking.
+  const paused = isSupplierLocked(supplier.status);
+
+  return successResponse({
+    ...base,
+    isAutoSyncEnabled: paused ? false : base.isAutoSyncEnabled,
+    nextSyncAt: paused ? null : base.nextSyncAt,
+    autoSyncPaused: paused,
+    supplierStatus: supplier.status,
+  });
 });
 
 export const PUT = apiRouteWithParams<{ id: string }>(async (request: NextRequest, { params }) => {
@@ -45,6 +66,11 @@ export const PUT = apiRouteWithParams<{ id: string }>(async (request: NextReques
 
   const supplier = await prisma.supplier.findUnique({ where: { id } });
   if (!supplier) throw new NotFoundError("Không tìm thấy nhà cung cấp");
+  if (isSupplierLocked(supplier.status)) {
+    throw new ConflictError(
+      `${SUPPLIER_LOCKED_NOTICE} trước khi đổi cấu hình đồng bộ`,
+    );
+  }
 
   // Fields the caller omits keep their stored value instead of snapping back to
   // the default: toggling auto-sync alone must not reset a 15-minute schedule.

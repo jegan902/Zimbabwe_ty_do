@@ -10,6 +10,11 @@ import {
   invalidateProductDetailCache,
 } from "@/lib/cache/cache";
 import { resolveSupplier } from "@/lib/suppliers/registry";
+import {
+  SUPPLIER_BLOCKED_NOTICE,
+  combineSupplierBlocks,
+} from "@/lib/suppliers/supplier-state";
+import { resolveReleaseStatuses } from "@/lib/services/supplier.service";
 import { ProductStatus } from "@prisma/client";
 
 /**
@@ -63,6 +68,28 @@ export const POST = apiRoute(async (request: NextRequest) => {
         throw new ValidationError("Trạng thái cập nhật không hợp lệ");
       }
 
+      // "Cho cập nhật": gỡ đóng băng rồi để nguồn cung quyết định từng sản phẩm
+      // về Đang bán hay Hết hàng, thay vì gán thẳng ACTIVE cho cả loạt tồn 0.
+      if (nextStatus === "ACTIVE") {
+        const resolved = await resolveReleaseStatuses(ids);
+        let activeCount = 0;
+        for (const [productId, resolvedStatus] of resolved) {
+          await prisma.product.update({
+            where: { id: productId },
+            data: { status: resolvedStatus },
+          });
+          if (resolvedStatus === "ACTIVE") activeCount += 1;
+        }
+        const outOfStockCount = resolved.size - activeCount;
+        await invalidateBatchCaches();
+        return successResponse(
+          { affectedCount: resolved.size, activeCount, outOfStockCount },
+          outOfStockCount > 0
+            ? `Đã cho cập nhật lại ${resolved.size} sản phẩm: ${activeCount} mở bán, ${outOfStockCount} đang hết nguồn cung (tự mở bán khi có hàng)`
+            : `Đã cho cập nhật lại ${resolved.size} sản phẩm và mở bán`,
+        );
+      }
+
       const res = await prisma.product.updateMany({
         where: { id: { in: ids } },
         data: { status: nextStatus },
@@ -71,21 +98,55 @@ export const POST = apiRoute(async (request: NextRequest) => {
       await invalidateBatchCaches();
       return successResponse(
         { affectedCount },
-        `Đã chuyển ${affectedCount} sản phẩm sang trạng thái ${nextStatus === "ACTIVE" ? "ĐANG BÁN" : "TẠM NGỪNG"}`,
+        `Đã chuyển ${affectedCount} sản phẩm sang KHÔNG CẬP NHẬT`,
       );
     }
 
     case "UPDATE_VISIBILITY": {
       const isHidden = Boolean(data?.isHidden);
+
+      // Khi HIỆN: bỏ qua sản phẩm mà mọi nguồn đều đang dừng bán (ngừng bán hoặc
+      // bị khoá) — hiện lên cũng không bán được, nên nói thẳng lý do thay vì để
+      // thao tác im lặng.
+      let targetIds = ids;
+      let skippedBlocked = 0;
+      if (!isHidden) {
+        const mappings = await prisma.productSupplierMapping.findMany({
+          where: { productId: { in: ids } },
+          select: {
+            productId: true,
+            supplierProduct: {
+              select: { supplier: { select: { status: true } } },
+            },
+          },
+        });
+        const statusesByProduct = new Map<string, string[]>();
+        for (const mapping of mappings) {
+          const list = statusesByProduct.get(mapping.productId) ?? [];
+          list.push(mapping.supplierProduct?.supplier?.status ?? "ACTIVE");
+          statusesByProduct.set(mapping.productId, list);
+        }
+        const blockedIds = new Set(
+          [...statusesByProduct.entries()]
+            .filter(([, statuses]) => combineSupplierBlocks(statuses) !== null)
+            .map(([productId]) => productId),
+        );
+        targetIds = ids.filter((id) => !blockedIds.has(id));
+        skippedBlocked = ids.length - targetIds.length;
+      }
+
       const res = await prisma.product.updateMany({
-        where: { id: { in: ids } },
+        where: { id: { in: targetIds } },
         data: { isHidden },
       });
       affectedCount = res.count;
       await invalidateBatchCaches();
+      const baseMessage = `Đã ${isHidden ? "ẨN" : "HIỆN"} ${affectedCount} sản phẩm trên trang bán hàng`;
       return successResponse(
-        { affectedCount },
-        `Đã ${isHidden ? "ẨN" : "HIỆN"} ${affectedCount} sản phẩm trên trang bán hàng`,
+        { affectedCount, skippedBlocked },
+        skippedBlocked > 0
+          ? `${baseMessage}. Bỏ qua ${skippedBlocked} sản phẩm: ${SUPPLIER_BLOCKED_NOTICE}`
+          : baseMessage,
       );
     }
 

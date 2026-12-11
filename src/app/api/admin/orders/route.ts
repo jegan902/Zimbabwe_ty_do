@@ -9,7 +9,10 @@ export const GET = apiRoute(async (request: NextRequest) => {
   const { searchParams } = new URL(request.url);
 
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
+  const limit = Math.min(
+    50,
+    Math.max(1, parseInt(searchParams.get("limit") || "20", 10)),
+  );
   const status = searchParams.get("status") || undefined;
   const search = searchParams.get("search")?.trim() || "";
   const skip = (page - 1) * limit;
@@ -50,6 +53,10 @@ export const GET = apiRoute(async (request: NextRequest) => {
       quantity: o.quantity,
       sellingPrice: o.sellingPrice.toString(),
       totalAmount: o.totalAmount.toString(),
+      // The refund button needs both counters: how much was actually charged and
+      // how much already went back, otherwise it cannot tell what is left.
+      capturedAmount: o.capturedAmount.toString(),
+      refundedAmount: o.refundedAmount.toString(),
       supplierCost: o.supplierCost.toString(),
       profit: o.profit.toString(),
       status: o.status,
@@ -63,4 +70,3 @@ export const GET = apiRoute(async (request: NextRequest) => {
     totalPages: Math.ceil(total / limit),
   });
 });
-

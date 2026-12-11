@@ -12,14 +12,14 @@
 
 ### Khởi động và thành phần
 
-| Thành phần | Cơ chế | Ghi chú |
-|---|---|---|
-| Worker đồng bộ | `src/instrumentation.ts` → `initInProcessSyncWorker()` | Chỉ chạy khi `SYNC_WORKER_ENABLED` khác `false`; nhịp `SYNC_WORKER_TICK_MS` (mặc định 30s) |
-| Cơ sở dữ liệu | PostgreSQL + Prisma 7, tiền dùng `Decimal` | Không dùng `Float` cho tiền — đúng |
-| Redis | Rate limit, lock phân tán, cache, heartbeat worker | Thiếu Redis thì rate limit fail-closed |
-| Realtime | `realtimeBus` **trong process** | Chỉ hoạt động với 1 instance |
-| Giám sát | `GET /api/health` (DB + Redis + heartbeat worker + trạng thái catalog) | Trả 200/503, không lộ dữ liệu nhà cung cấp |
-| CI | migrate → typecheck → test → lint → build, thêm `npm audit` và gitleaks | Chất lượng baseline tốt |
+| Thành phần     | Cơ chế                                                                        | Ghi chú                                                                                    |
+| -------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Worker đồng bộ | `src/instrumentation.ts` → `initInProcessSyncWorker()`                        | Chỉ chạy khi `SYNC_WORKER_ENABLED` khác `false`; nhịp `SYNC_WORKER_TICK_MS` (mặc định 30s) |
+| Cơ sở dữ liệu  | PostgreSQL + Prisma 7, tiền dùng `Decimal`                                    | Không dùng `Float` cho tiền — đúng                                                         |
+| Redis          | Rate limit, lock phân tán, cache, heartbeat worker                            | Thiếu Redis thì rate limit fail-closed                                                     |
+| Realtime       | `realtimeBus` fan-out trong process + bắc cầu Redis channel `realtime:events` | Chạy nhiều instance được; Redis tắt thì tự lùi về 1 process                                |
+| Giám sát       | `GET /api/health` (DB + Redis + heartbeat worker + trạng thái catalog)        | Trả 200/503, không lộ dữ liệu nhà cung cấp                                                 |
+| CI             | migrate → typecheck → test → lint → build, thêm `npm audit` và gitleaks       | Chất lượng baseline tốt                                                                    |
 
 ### Luồng tiền vào (nạp ví)
 
@@ -89,13 +89,13 @@ Không có chỗ nào trong `order.service.ts` (hay partner API) giảm `Product
 
 ### P1 — Các lỗi tài chính khác
 
-| Vấn đề | Vị trí | Hệ quả |
-|---|---|---|
-| `SupplierTransaction` không có writer nào, còn `SupplierBalance` bị trừ ngoài transaction đơn hàng | `order.service.ts:230-238` | Sổ công nợ nhà cung cấp trống, số dư trôi dần, không đối soát được |
-| Webhook không kiểm tra số tiền so với ý định nạp; không có job hết hạn nạp | `payment.service.ts:39-50, 143-148` | Chuyển thiếu vẫn được ghi nhận; bản ghi `PENDING` tồn đọng vô hạn |
-| Mã nạp dùng `Math.random()` | `payment.service.ts:22-28` | Không phải lỗ hổng trực tiếp nhưng nên dùng `crypto.randomInt` |
-| Xóa cứng đơn hàng | `api/admin/orders/[id]/route.ts:93-131` | Mất chứng từ tài chính; nên dùng trạng thái `VOIDED` thay vì `DELETE` |
-| `OrderStatusHistory` không được ghi ở đâu cả (chỉ đọc và xóa) | toàn repo | Không có dấu vết chuyển trạng thái đơn |
+| Vấn đề                                                                                             | Vị trí                                  | Hệ quả                                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------- |
+| `SupplierTransaction` không có writer nào, còn `SupplierBalance` bị trừ ngoài transaction đơn hàng | `order.service.ts:230-238`              | Sổ công nợ nhà cung cấp trống, số dư trôi dần, không đối soát được    |
+| Webhook không kiểm tra số tiền so với ý định nạp; không có job hết hạn nạp                         | `payment.service.ts:39-50, 143-148`     | Chuyển thiếu vẫn được ghi nhận; bản ghi `PENDING` tồn đọng vô hạn     |
+| Mã nạp dùng `Math.random()`                                                                        | `payment.service.ts:22-28`              | Không phải lỗ hổng trực tiếp nhưng nên dùng `crypto.randomInt`        |
+| Xóa cứng đơn hàng                                                                                  | `api/admin/orders/[id]/route.ts:93-131` | Mất chứng từ tài chính; nên dùng trạng thái `VOIDED` thay vì `DELETE` |
+| `OrderStatusHistory` không được ghi ở đâu cả (chỉ đọc và xóa)                                      | toàn repo                               | Không có dấu vết chuyển trạng thái đơn                                |
 
 ---
 
@@ -120,16 +120,16 @@ Không có chỗ nào trong `order.service.ts` (hay partner API) giảm `Product
 
 ### Điểm yếu
 
-| Vấn đề | Chi tiết | Đề xuất |
-|---|---|---|
-| N+1 tuần tự | Mỗi SKU 4–6 query + 1 query slug trong vòng lặp (`supplier.service.ts:180-385`). 2.000 SKU ≈ 10.000 round-trip/chu kỳ | Chia lô 200–500 dòng, dùng `Promise.all` có giới hạn, ghi theo `$transaction` |
-| Nguy cơ tắt hàng loạt | Chỉ chặn khi danh sách rỗng; nếu API NCC trả thiếu (phân trang lỗi) thì toàn bộ SKU còn lại bị `isStale` và sản phẩm bị `INACTIVE` (`:389-433`) | Thêm ngưỡng: nếu tỷ lệ "biến mất" > 30% thì hủy chu kỳ + cảnh báo |
-| Đổi giá không có lịch sử | Khi admin sửa `profitValue`, giá được tính lại nhưng **không** ghi `ProductPriceHistory` (`:355-362`) | Ghi lịch sử cho cả trường hợp đổi chính sách lợi nhuận |
-| Lên lịch trùng | `scheduleNextSync()` gọi cả trong scheduler lẫn trong service | Chỉ giữ một chỗ |
-| Khóa không phân tán | `activeSyncLocks` là `Set` trong bộ nhớ; chỉ đường scheduler dùng khóa Redis | Dùng Redis lock cho cả sync thủ công |
-| Không có retry theo từng SKU | Lỗi chỉ tăng `failedProducts` | Hàng đợi retry / dead-letter |
-| Không có retention | `SupplierApiLog` ghi 1 dòng mỗi request (tới 8KB), `PaymentWebhook.payload` lưu nguyên payload | Job dọn dữ liệu / partition theo tháng |
-| Realtime 1 instance | `realtimeBus` chỉ trong process | Chuyển sang Redis pub/sub nếu chạy nhiều instance |
+| Vấn đề                       | Chi tiết                                                                                                                                        | Đề xuất                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| N+1 tuần tự                  | Mỗi SKU 4–6 query + 1 query slug trong vòng lặp (`supplier.service.ts:180-385`). 2.000 SKU ≈ 10.000 round-trip/chu kỳ                           | Chia lô 200–500 dòng, dùng `Promise.all` có giới hạn, ghi theo `$transaction` |
+| Nguy cơ tắt hàng loạt        | Chỉ chặn khi danh sách rỗng; nếu API NCC trả thiếu (phân trang lỗi) thì toàn bộ SKU còn lại bị `isStale` và sản phẩm bị `INACTIVE` (`:389-433`) | Thêm ngưỡng: nếu tỷ lệ "biến mất" > 30% thì hủy chu kỳ + cảnh báo             |
+| Đổi giá không có lịch sử     | Khi admin sửa `profitValue`, giá được tính lại nhưng **không** ghi `ProductPriceHistory` (`:355-362`)                                           | Ghi lịch sử cho cả trường hợp đổi chính sách lợi nhuận                        |
+| Lên lịch trùng               | `scheduleNextSync()` gọi cả trong scheduler lẫn trong service                                                                                   | Chỉ giữ một chỗ                                                               |
+| Khóa không phân tán          | `activeSyncLocks` là `Set` trong bộ nhớ; chỉ đường scheduler dùng khóa Redis                                                                    | Dùng Redis lock cho cả sync thủ công                                          |
+| Không có retry theo từng SKU | Lỗi chỉ tăng `failedProducts`                                                                                                                   | Hàng đợi retry / dead-letter                                                  |
+| Không có retention           | `SupplierApiLog` ghi 1 dòng mỗi request (tới 8KB), `PaymentWebhook.payload` lưu nguyên payload                                                  | Job dọn dữ liệu / partition theo tháng                                        |
+| ~~Realtime 1 instance~~      | Đã bắc cầu Redis pub/sub (`realtime:events`) + đếm stream trong Redis (`sse:streams:*`)                                                         | Không còn phụ thuộc 1 process                                                 |
 
 ---
 
@@ -164,24 +164,29 @@ Không có chỗ nào trong `order.service.ts` (hay partner API) giảm `Product
 ## 5. Những gì còn thiếu
 
 ### Vận hành
+
 - Job hết hạn nạp tiền (hiện chỉ dọn "lười" khi tạo ý định mới).
 - Job đối soát đơn kẹt + cảnh báo.
 - Retention/partition cho `SupplierApiLog`, `PaymentWebhook`, `SupplierSyncLog`.
 - Metrics/tracing (hiện chỉ có log Pino); không đo được latency nhà cung cấp theo thời gian.
-- Kịch bản backup/restore, hướng dẫn chạy nhiều instance (worker, SSE, lock đều giả định 1 process).
+- Kịch bản backup/restore, hướng dẫn chạy nhiều instance (worker và lock đồng bộ vẫn giả định 1 process; realtime
+  và bộ đếm SSE đã chuyển sang Redis).
 
 ### Nghiệp vụ
+
 - Email cho khách (đơn hoàn tất, nạp tiền thành công) — hiện chỉ có email cảnh báo cho admin.
-- Quy trình hoàn tiền có UI, xử lý giao một phần.
+- Hoàn tiền: admin đã có nút + API idempotent; còn thiếu luồng khách tự gửi yêu cầu hoàn tiền.
 - Mã giảm giá (cột `couponCode` có nhưng không dùng).
 - Báo cáo lợi nhuận/đối soát, xuất CSV.
-- Tìm kiếm thực sự (hiện chỉ `ILIKE`).
+- Tìm kiếm thực sự: `ILIKE` đã có index trigram, nhưng chưa có xếp hạng, bỏ dấu hay đồng nghĩa.
 - Đa tiền tệ / đa ngôn ngữ (VND và tiếng Việt đang hard-code).
 
 ### Kiểm thử
+
 Chỉ có 5 file test đơn vị (money, parse, purchase-result, register, totp). **Không có test tích hợp** dù CI đã dựng sẵn Postgres + Redis. Toàn bộ lỗi P0 ở mục 2 lẽ ra bị bắt bởi test tích hợp: cộng tiền trùng, checkout saga, khóa ví khi tranh chấp, stale-marking khi sync, partner auth.
 
 ### Phụ thuộc chưa dùng
+
 `bullmq`, `jose` (và `docker-compose` không chạy app) — nên gỡ hoặc dùng thật.
 
 ---
@@ -189,6 +194,7 @@ Chỉ có 5 file test đơn vị (money, parse, purchase-result, register, totp)
 ## 6. Lộ trình đề xuất
 
 ### P0 — trước khi nhận tiền thật
+
 1. Cộng ví trong cùng transaction hoặc thêm trạng thái + job đối soát nạp tiền.
 2. `Idempotency-Key` cho checkout; gộp tạo đơn + giữ tiền vào một transaction.
 3. Chốt tiền trước khi trả credential.
@@ -196,13 +202,15 @@ Chỉ có 5 file test đơn vị (money, parse, purchase-result, register, totp)
 5. Cron quét `PROCESSING`/`RECONCILIATION` + cảnh báo admin/khách.
 
 ### P1 — ổn định và minh bạch
+
 6. Ghi `SupplierTransaction` cho mọi lần chi vốn; cập nhật số dư trong transaction.
 7. Kiểm tra số tiền webhook so với ý định nạp; job hết hạn nạp.
 8. Sync theo lô + ngưỡng chống tắt hàng loạt + lịch sử giá khi đổi biên lợi nhuận.
-9. Redis pub/sub cho SSE; retention dữ liệu log.
+9. ~~Redis pub/sub cho SSE~~ (đã làm); retention dữ liệu log.
 10. Test tích hợp cho ví, đơn hàng, webhook, sync.
 
 ### P2 — hoàn thiện sản phẩm
+
 11. Email giao dịch cho khách, hoàn tiền có UI, mã giảm giá.
 12. CSP dùng nonce, WAF/CDN, xác thực email, quản lý phiên đăng nhập.
 13. Quyết định lại phạm vi sản phẩm: nếu giữ mô hình bán tài khoản, phải nâng cấp thành kho dữ liệu nhạy cảm đúng chuẩn; nếu không, chuyển sang sản phẩm bản quyền/credit như khuyến nghị trong `PROJECT_ANALYSIS.md`.
@@ -222,16 +230,16 @@ Lần rà soát này đọc lại toàn bộ luồng tiền, bảo mật, vận 
 
 ## A. Trạng thái các lỗi P0/P1 của báo cáo 20/11
 
-| Mục | Nội dung | Trạng thái |
-|---|---|---|
-| P0-1 | Nạp tiền không nguyên tử | Đã sửa — `processPaymentWebhook` gộp CAS `VERIFIED` + `creditWalletTx` trong 1 transaction; có sweep `creditUncreditedDeposits()` |
-| P0-2 | Checkout không idempotent | Đã sửa — `Order.idempotencyKey @unique` + token theo phiên modal; tạo đơn + giữ tiền + trừ kho trong 1 transaction |
-| P0-3 | Trả credential trước khi chốt tiền | Đã sửa — capture + ghi credential + đổi trạng thái cùng transaction; lỗi chốt → `RECONCILIATION` + cảnh báo |
-| P0-4 | Tồn kho không trừ | Đã sửa — `consumeStock` UPDATE có điều kiện `stock >= n`, `restoreStock` khi FAILED |
-| P0-5 | Không xử lý đơn kẹt | Đã sửa — `reconciliation.service.ts` (cảnh báo đơn kẹt, bù tiền nạp, lock Redis không nhả) |
-| P1 | Thiếu sổ cái nhà cung cấp | Đã sửa — `SupplierTransaction` + `SupplierBalanceLog`, bỏ qua adapter nội bộ |
-| P1 | Xoá cứng đơn hàng | Đã sửa — chuyển `VOIDED`, từ chối đơn `SUCCESS`, chỉ hoàn kho khi reservation còn `RESERVED` |
-| P1 | Thiếu lịch sử trạng thái | Đã sửa — dùng `recordOrderStatus` ở mọi nơi |
+| Mục  | Nội dung                           | Trạng thái                                                                                                                        |
+| ---- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| P0-1 | Nạp tiền không nguyên tử           | Đã sửa — `processPaymentWebhook` gộp CAS `VERIFIED` + `creditWalletTx` trong 1 transaction; có sweep `creditUncreditedDeposits()` |
+| P0-2 | Checkout không idempotent          | Đã sửa — `Order.idempotencyKey @unique` + token theo phiên modal; tạo đơn + giữ tiền + trừ kho trong 1 transaction                |
+| P0-3 | Trả credential trước khi chốt tiền | Đã sửa — capture + ghi credential + đổi trạng thái cùng transaction; lỗi chốt → `RECONCILIATION` + cảnh báo                       |
+| P0-4 | Tồn kho không trừ                  | Đã sửa — `consumeStock` UPDATE có điều kiện `stock >= n`, `restoreStock` khi FAILED                                               |
+| P0-5 | Không xử lý đơn kẹt                | Đã sửa — `reconciliation.service.ts` (cảnh báo đơn kẹt, bù tiền nạp, lock Redis không nhả)                                        |
+| P1   | Thiếu sổ cái nhà cung cấp          | Đã sửa — `SupplierTransaction` + `SupplierBalanceLog`, bỏ qua adapter nội bộ                                                      |
+| P1   | Xoá cứng đơn hàng                  | Đã sửa — chuyển `VOIDED`, từ chối đơn `SUCCESS`, chỉ hoàn kho khi reservation còn `RESERVED`                                      |
+| P1   | Thiếu lịch sử trạng thái           | Đã sửa — dùng `recordOrderStatus` ở mọi nơi                                                                                       |
 
 ## B. Việc đã bổ sung trong lần này
 
@@ -262,14 +270,24 @@ Lần rà soát này đọc lại toàn bộ luồng tiền, bảo mật, vận 
 
 ## D. Việc còn lại (nên làm tiếp, chưa làm)
 
-1. **Tìm kiếm ILIKE chưa có index trigram** → bật `pg_trgm` + `GIN (name gin_trgm_ops)` khi catalog > vài nghìn SKU.
-2. **Cache danh sách sản phẩm** (hiện chỉ cache category + chi tiết 60s) → cache trang 1 vài chục giây.
-3. **Đa instance**: `realtimeBus` và bộ đếm SSE nằm trong RAM từng process → cần Redis pub/sub trước khi scale ngang.
+1. ~~**Tìm kiếm ILIKE chưa có index trigram**~~ → **đã làm**: `CREATE EXTENSION pg_trgm` + GIN
+   `Product_name_idx` (`name gin_trgm_ops`), khai báo cả trong `schema.prisma` (`type: Gin`) để
+   `migrate diff` giữ kiểm tra; migration `20261210100000_product_name_trgm_index`.
+2. ~~**Cache danh sách sản phẩm**~~ → **đã làm**: trang 1 (không search, không filter admin) cache 30s
+   trong Redis, khoá nằm dưới prefix `cache:products:list` nên mọi write sản phẩm/sync vẫn xoá được.
+3. ~~**Đa instance**~~ → **đã làm**: `realtimeBus.publish` đẩy lên Redis channel `realtime:events`,
+   mỗi process subscribe và chỉ relay event của process khác (chống lặp bằng `origin` = instance id);
+   bộ đếm stream SSE chuyển sang Redis (Lua INCR/DECR + TTL 300s, heartbeat gia hạn,
+   fallback về bộ đếm RAM khi Redis chưa sẵn sàng).
 4. **Sync NCC N+1**: mỗi sản phẩm một lần upsert; nên theo lô khi catalog lớn.
 5. **CSP còn `unsafe-inline`**: chuyển sang nonce khi rảnh.
 6. **Xác thực email + tuổi thọ phiên tuyệt đối**: hiện chỉ trượt hạn, chưa có mốc cứng.
 7. **`npm audit`**: 3 high trong `effect` (chỉ dùng bởi `@prisma/config`, công cụ CLI, không nằm trong bundle
    runtime) — chấp nhận rủi ro, theo dõi bản Prisma 7.x tiếp theo.
-8. **`refundOrder` chưa dùng + chưa có idempotency key** → bổ sung trước khi mở hoàn tiền trên UI.
-9. **Drift migration**: `prisma migrate dev` báo DB lệch lịch sử (cột `username/avatar/phone` của `User`).
-   Không ảnh hưởng chạy thật nhưng nên chuẩn hoá baseline migration trước khi lên production mới.
+8. ~~**`refundOrder` chưa dùng + chưa có idempotency key**~~ → **đã làm**: nút "Hoàn tiền" ở
+   `admin/orders` (bảng + dialog chi tiết), API `POST /api/admin/orders/[id]/refund` bắt buộc
+   `Idempotency-Key`, khóa order `FOR UPDATE`, cộng ví + cập nhật `refundedAmount`/status + audit
+   trong cùng transaction. Hàm `refundOrder` cũ (không idempotency) đã bị bỏ để chỉ còn một cửa.
+9. **Drift migration**: đã có migration `20261127093000_user_api_key_ip_whitelist` drop
+   `username/avatar/phone` + thêm `apiKey/ipWhitelist`; `prisma migrate diff` trên DB dev báo
+   _No difference detected_ (index `User(apiKey)` còn thiếu đã được bổ sung).

@@ -7,6 +7,7 @@ Tài liệu này mô tả chi tiết toàn bộ luồng hoạt động từ lúc
 ## 1. Triết Lý Kiến Trúc Cốt Lõi
 
 Hệ thống được thiết kế theo các nguyên tắc an toàn tài chính và tự động hóa cao cấp:
+
 1. **Zero Double-Spending (Chống gian lận chi tiêu kép):** Dùng cơ chế khóa dòng database (`SELECT ... FOR UPDATE`) để ngăn khách hàng dùng cùng một số dư mua hàng ở 2 tab/thiết bị cùng một tích tắc.
 2. **Two-Phase Commit (Cơ chế 2 pha Giữ tiền & Chốt tiền):** Không bao giờ trừ tiền ngay. Tiền chỉ được **Tạm giữ (Reserve)** trước khi gọi đối tác, và chỉ **Chốt trừ (Capture)** khi đối tác đã giao hàng thành công.
 3. **Price Slippage Protection (Bảo vệ chống trượt giá):** Khi giá vốn bên nhà cung cấp (NCC) thay đổi đột ngột trước lúc bấm mua, hệ thống bắt buộc khách hàng xác nhận giá mới, tránh việc bị trừ nhiều tiền hơn mức nhìn thấy.
@@ -29,7 +30,7 @@ sequenceDiagram
 
     User->>FE: Bấm "Mua Ngay" (productId, quantity)
     FE->>API: POST /api/orders/checkout
-    
+
     rect rgb(240, 248, 255)
         note over API: 1. Kiểm tra sản phẩm & Nhà cung cấp
         API->>API: Kiểm tra trạng thái sản phẩm, tồn kho
@@ -84,6 +85,7 @@ sequenceDiagram
 ## 3. Chi Tiết 7 Giai Đoạn Vận Hành Khi Mua Hàng
 
 ### Giai Đoạn 1: Tiếp nhận yêu cầu mua hàng (Direct Checkout)
+
 - **API Tiếp nhận:** `POST /api/orders/checkout`
 - **Điều kiện tiên quyết:** Khách hàng phải có phiên đăng nhập hợp lệ (`requireApiUser`).
 - **Tham số đầu vào:**
@@ -92,14 +94,16 @@ sequenceDiagram
   - `confirmedPrice` (tùy chọn): Mức giá niêm yết mà khách hàng nhìn thấy trước khi ấn nút.
 
 ### Giai Đoạn 2: Định tuyến nguồn hàng tối ưu (Supplier Sourcing)
+
 - Hệ thống truy vấn sản phẩm trong DB kèm danh sách liên kết nhà cung cấp (`mappings`).
 - Chỉ lọc các mapping đang bật (`isActive: true`) và nhà cung cấp có trạng thái `ACTIVE`.
 - Sắp xếp tự động theo:
   1. `priority asc` (Độ ưu tiên do quản trị viên thiết lập).
   2. `supplierCost asc` (Giá vốn thấp nhất nếu cùng độ ưu tiên).
-- Nếu không có nguồn nào hợp lệ, hệ thống báo lỗi ngay: *"Sản phẩm hiện tạm hết nguồn cung cấp khả dụng"*.
+- Nếu không có nguồn nào hợp lệ, hệ thống báo lỗi ngay: _"Sản phẩm hiện tạm hết nguồn cung cấp khả dụng"_.
 
 ### Giai Đoạn 3: Xác thực giá & kiểm tra trượt giá (Pre-purchase Revalidation)
+
 1. **Kiểm tra trạng thái thời gian thực:** Adapter gọi sang NCC (`adapter.getProduct`) để xác nhận sản phẩm bên NCC vẫn còn mở bán (`isActive === true`) và lấy giá vốn thực tế mới nhất.
 2. **Tính toán giá bán:**
    - Nếu sản phẩm ở chế độ **AUTO**: Giá bán = Giá vốn NCC mới nhất + Biên lợi nhuận (cộng % hoặc cộng số tiền cố định).
@@ -114,12 +118,16 @@ sequenceDiagram
        "details": { "newPrice": "15000.00" }
      }
      ```
-   - Frontend sẽ hiển thị thông báo popup: *"Giá sản phẩm vừa được cập nhật từ nhà cung cấp sang 15.000đ. Bạn có đồng ý tiếp tục mua không?"*. Khách hàng phải bấm đồng ý thì đơn hàng mới được tạo.
+   - Frontend sẽ hiển thị thông báo popup: _"Giá sản phẩm vừa được cập nhật từ nhà cung cấp sang 15.000đ. Bạn có đồng ý tiếp tục mua không?"_. Khách hàng phải bấm đồng ý thì đơn hàng mới được tạo.
 4. **Kiểm tra số dư quỹ NCC của hệ thống:**
    - Kiểm tra xem số dư tiền của shop tại tài khoản NCC (`SupplierBalance`) có đủ để chi trả `totalCost` hay không.
-   - Nếu số dư không đủ, hệ thống chặn đơn và thông báo: *"Hệ thống đang bảo trì nguồn hàng, vui lòng thử lại sau ít phút"*, đồng thời kích hoạt cảnh báo số dư thấp cho quản trị viên nạp thêm tiền vào NCC.
+   - Nếu số dư không đủ, hệ thống chặn đơn, trả `409` với mã `SUPPLIER_INSUFFICIENT_BALANCE` và thông báo
+     phía khách: _"Sản phẩm này đã hết hàng"_ — khách nhận được điều họ có thể hành động (chọn sản phẩm khác)
+     thay vì thông báo bảo trì khó hiểu. Nguyên nhân thật (`supplierId`, số dư hiện tại, số tiền cần) được ghi
+     log `warn` để admin nạp thêm tiền; cảnh báo số dư thấp vẫn do job `balance-refresh` gửi email.
 
 ### Giai Đoạn 4: Khóa tiền ví khách hàng (2-Phase Commit: Reservation)
+
 1. Sinh mã đơn hàng duy nhất dạng: `DH` + 6 số thời gian + 3 ký tự ngẫu nhiên (Ví dụ: `DH284910KZ8`).
 2. Tạo bản ghi đơn hàng trong cơ sở dữ liệu với trạng thái ban đầu là `PENDING`.
 3. **Thực thi giữ tiền (Wallet Reservation):**
@@ -128,13 +136,14 @@ sequenceDiagram
      SELECT id FROM "Wallet" WHERE id = $walletId FOR UPDATE;
      ```
    - Tính toán số dư khả dụng: `availableBalance = balance - reservedBalance`.
-   - Nếu `availableBalance < totalAmount`: Bắn lỗi `InsufficientFundsError` (*"Số dư ví không đủ. Cần X đ, hiện có Y đ"*).
+   - Nếu `availableBalance < totalAmount`: Bắn lỗi `InsufficientFundsError` (_"Số dư ví không đủ. Cần X đ, hiện có Y đ"_).
    - Tạo bản ghi `WalletReservation` với trạng thái `RESERVED` và liên kết với `orderId`.
    - Cộng số tiền vào trường `reservedBalance` của ví.
    - Ghi một bản ghi lịch sử sổ cái ví (`WalletTransaction`) loại `RESERVATION`.
 4. Cập nhật trạng thái đơn hàng sang `PROCESSING` (Đang gửi sang đối tác).
 
 ### Giai Đoạn 5: Gọi đối tác xuất hàng (Supplier Execution)
+
 - Hệ thống gửi request sang nhà cung cấp tương ứng qua adapter đã được đăng ký (`QuangVinhAdapter`, `TapHoaMmoAdapter`, v.v.):
   - `supplierProductId`: Mã sản phẩm bên đối tác.
   - `quantity`: Số lượng.
@@ -148,28 +157,30 @@ sequenceDiagram
 
 ## 4. Bảng Xử Lý Kết Quả & Trạng Thái Tài Chính
 
-| Kịch Bản | Trạng Thái Đơn Hàng | Thao Tác Ví Khách Hàng | Thao Tác Dữ Liệu Bàn Giao | Quỹ Tiền Của Shop Tại NCC |
-|---|---|---|---|---|
-| **Thành Công (`SUCCESS`)** | `SUCCESS` | **Chốt trừ tiền (`captureFunds`):** Giảm `balance` thực tế, trừ giải tỏa `reservedBalance`. | Mã hóa `AES-256-GCM` từng dòng tài khoản/bản quyền, lưu vào bảng `OrderCredential`. | Trừ `totalCost` trong `SupplierBalance.balance`, tăng `totalSpent`. |
-| **Thất Bại (`FAILED`)** | `FAILED` | **Hủy giữ tiền (`releaseFunds`):** Trả lại `reservedBalance` về số dư khả dụng ngay tức khắc. | Không lưu dữ liệu; ghi nhận chi tiết lỗi vào `errorDetails`. | Giữ nguyên, không thay đổi. |
-| **Mất Mạng / Timeout (`UNKNOWN`)** | `RECONCILIATION` | **Giữ nguyên trạng thái khóa tiền:** Không trừ và không trả lại để tránh tổn thất kép. | Không lưu credential; chờ tiến trình đối soát tự động xử lý. | Đánh dấu đơn cần đối soát số dư. |
+| Kịch Bản                           | Trạng Thái Đơn Hàng | Thao Tác Ví Khách Hàng                                                                        | Thao Tác Dữ Liệu Bàn Giao                                                           | Quỹ Tiền Của Shop Tại NCC                                           |
+| ---------------------------------- | ------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Thành Công (`SUCCESS`)**         | `SUCCESS`           | **Chốt trừ tiền (`captureFunds`):** Giảm `balance` thực tế, trừ giải tỏa `reservedBalance`.   | Mã hóa `AES-256-GCM` từng dòng tài khoản/bản quyền, lưu vào bảng `OrderCredential`. | Trừ `totalCost` trong `SupplierBalance.balance`, tăng `totalSpent`. |
+| **Thất Bại (`FAILED`)**            | `FAILED`            | **Hủy giữ tiền (`releaseFunds`):** Trả lại `reservedBalance` về số dư khả dụng ngay tức khắc. | Không lưu dữ liệu; ghi nhận chi tiết lỗi vào `errorDetails`.                        | Giữ nguyên, không thay đổi.                                         |
+| **Mất Mạng / Timeout (`UNKNOWN`)** | `RECONCILIATION`    | **Giữ nguyên trạng thái khóa tiền:** Không trừ và không trả lại để tránh tổn thất kép.        | Không lưu credential; chờ tiến trình đối soát tự động xử lý.                        | Đánh dấu đơn cần đối soát số dư.                                    |
 
 ---
 
 ## 5. Bàn Giao Dữ Liệu Sản Phẩm Số Cho Khách Hàng
 
 ### Cơ chế mã hóa an toàn:
+
 1. Khi đối tác trả về chuỗi tài khoản (ví dụ dạng `admin_vip|MatKhau123@#|2FA_CODE`):
    - Chuỗi này được mã hóa ngay lập tức bằng khóa bí mật `ENCRYPTION_SECRET`:
      ```typescript
      const encrypted = encryptData(rawCred);
      await prisma.orderCredential.create({
-       data: { orderId, position, encryptedData: encrypted }
+       data: { orderId, position, encryptedData: encrypted },
      });
      ```
    - Trong Database chỉ chứa chuỗi ký tự đã mã hóa, dù có lộ bản dump database cũng không bị lộ tài khoản của khách hàng.
 
 ### Xem và sử dụng tài khoản:
+
 1. Khách hàng truy cập trang chi tiết đơn hàng: `/orders/[orderCode]`.
 2. Hệ thống kiểm tra quyền sở hữu (`order.userId === currentUser.id`). Người dùng lạ hoặc chưa đăng nhập không thể xem được.
 3. Hệ thống giải mã thời gian thực (`decryptData`), phân tách thành:
@@ -184,14 +195,17 @@ sequenceDiagram
 ## 6. Các Tình Huống Ngoại Lệ & Cơ Chế Ứng Phó (Edge Cases)
 
 ### 1. Khách hàng mở 10 tab bấm mua cùng lúc (Race Condition)
+
 - **Rủi ro:** Ví chỉ có 10.000đ nhưng bấm mua 5 món hàng 10.000đ cùng lúc khiến ví bị âm 40.000đ.
 - **Giải pháp:** Cơ chế `lockWallet` với lệnh SQL `SELECT ... FOR UPDATE` buộc mọi yêu cầu phải xếp hàng tuần tự. Yêu cầu đầu tiên giữ 10.000đ thành công; 4 yêu cầu sau khi được mở khóa kiểm tra thấy `availableBalance = 0đ` và sẽ bị từ chối ngay lập tức.
 
 ### 2. Nhà cung cấp tăng giá đúng lúc bấm mua
+
 - **Rủi ro:** Khách nhìn thấy giá 10.000đ, nhưng bên NCC vừa tăng giá vốn lên 20.000đ khiến giá bán tự động nhảy lên 23.000đ.
 - **Giải pháp:** Cơ chế so khớp `confirmedPrice` sẽ chặn giao dịch trước khi tạo đơn và yêu cầu khách hàng xác nhận biểu giá mới.
 
 ### 3. Đứt cáp quang / Timeout khi đang gọi nhà cung cấp
+
 - **Rủi ro:** Shop đã gửi lệnh mua sang NCC, NCC đã trừ tiền của shop và tạo tài khoản, nhưng đường truyền về bị đứt. Nếu hệ thống tự động hoàn tiền cho khách, khách vừa nhận lại tiền trong ví, vừa có thể lấy tài khoản bên NCC => Shop mất trắng tiền vốn.
 - **Giải pháp:** Hệ thống đưa đơn hàng vào trạng thái `RECONCILIATION`. Số tiền trong ví khách hàng vẫn được giữ nguyên. Sau đó, tiến trình đối soát (Reconciliation Job) hoặc quản trị viên kiểm tra mã giao dịch bên NCC:
   - Nếu NCC xác nhận đã thành công: Chốt trừ tiền và lấy tài khoản về cho khách.

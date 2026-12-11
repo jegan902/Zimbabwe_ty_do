@@ -608,6 +608,9 @@ model Product {
   // Storefront browse: status filter + default sort / category filter.
   @@index([status, sortOrder])
   @@index([status, categoryId])
+  // Trigram index for the storefront ILIKE on `name` (catalog search). The
+  // pg_trgm extension is created by the migration that adds this index.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model ProductSupplierMapping {

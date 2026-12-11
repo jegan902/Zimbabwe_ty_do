@@ -38,3 +38,14 @@ export function scopedIdempotencyKey(
 ): string | undefined {
   return key ? `order:${userId}:${key}` : undefined;
 }
+
+/**
+ * Refund tokens are scoped to the order: the same browser token must not answer
+ * two different orders, and a retried admin click has to find its own ledger row.
+ */
+export function scopedRefundIdempotencyKey(
+  orderId: string,
+  key?: string,
+): string | undefined {
+  return key ? `refund:${orderId}:${key}` : undefined;
+}

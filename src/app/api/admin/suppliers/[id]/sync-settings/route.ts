@@ -16,6 +16,7 @@ import {
   SUPPLIER_LOCKED_NOTICE,
   isSupplierLocked,
 } from "@/lib/suppliers/supplier-state";
+import { isLocalAdapter } from "@/lib/suppliers/registry";
 
 export const GET = apiRouteWithParams<{ id: string }>(
   async (request: NextRequest, { params }) => {
@@ -24,7 +25,7 @@ export const GET = apiRouteWithParams<{ id: string }>(
 
     const supplier = await prisma.supplier.findUnique({
       where: { id },
-      select: { status: true },
+      select: { status: true, adapterKey: true },
     });
     if (!supplier) throw new NotFoundError("Không tìm thấy nhà cung cấp");
 
@@ -43,12 +44,17 @@ export const GET = apiRouteWithParams<{ id: string }>(
     // echoing `isAutoSyncEnabled: true` plus a countdown would promise runs that
     // never happen. The stored flag is kept and applies again after unlocking.
     const paused = isSupplierLocked(supplier.status);
+    // "Kho nội bộ" reads this same database: there is no remote feed to poll, so
+    // its schedule is meaningless even when a legacy row says otherwise.
+    const local = isLocalAdapter(supplier.adapterKey);
+    const autoOff = paused || local;
 
     return successResponse({
       ...base,
-      isAutoSyncEnabled: paused ? false : base.isAutoSyncEnabled,
-      nextSyncAt: paused ? null : base.nextSyncAt,
+      isAutoSyncEnabled: autoOff ? false : base.isAutoSyncEnabled,
+      nextSyncAt: autoOff ? null : base.nextSyncAt,
       autoSyncPaused: paused,
+      autoSyncSupported: !local,
       supplierStatus: supplier.status,
     });
   },
@@ -77,6 +83,11 @@ export const PUT = apiRouteWithParams<{ id: string }>(
     if (isSupplierLocked(supplier.status)) {
       throw new ConflictError(
         `${SUPPLIER_LOCKED_NOTICE} trước khi đổi cấu hình đồng bộ`,
+      );
+    }
+    if (isLocalAdapter(supplier.adapterKey) && isAutoSyncEnabled === true) {
+      throw new ValidationError(
+        "Kho nội bộ không có nguồn từ xa để hẹn giờ. Dữ liệu tồn kho đã nằm trong hệ thống — bấm “Đồng bộ ngay” khi cần đối soát lại.",
       );
     }
 

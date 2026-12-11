@@ -141,6 +141,7 @@ export default function AdminSyncPage() {
     isAutoSyncEnabled: boolean;
     nextSyncAt: string | null;
     autoSyncPaused?: boolean;
+    autoSyncSupported?: boolean;
   } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -398,6 +399,10 @@ export default function AdminSyncPage() {
   // effective state (auto off, no schedule) and refuses writes.
   const supplierLocked =
     selectedSupplier?.status === "SUSPENDED" || !!syncSettings?.autoSyncPaused;
+  // "Kho nội bộ" reads this same database: the API reports
+  // `autoSyncSupported: false` because there is no remote feed to poll.
+  const supplierLocal = syncSettings?.autoSyncSupported === false;
+  const autoSyncDisabled = supplierLocked || supplierLocal;
   // The list row is enough for the dialog header while the detail request runs.
   const detailLog =
     detailData?.log ?? logs.find((l) => l.id === detailLogId) ?? null;
@@ -498,6 +503,14 @@ export default function AdminSyncPage() {
                   {selectedSupplier.productCount || 0} sản phẩm
                 </Badge>
               )}
+              {supplierLocal && !supplierLocked && (
+                <Badge
+                  variant="outline"
+                  className="gap-1 border-sky-500/30 bg-sky-500/10 text-[10px] font-bold text-sky-700 dark:text-sky-400"
+                >
+                  <Layers className="h-3 w-3" /> Kho nội bộ · dữ liệu cục bộ
+                </Badge>
+              )}
               {supplierLocked && (
                 <Badge
                   variant="outline"
@@ -564,7 +577,9 @@ export default function AdminSyncPage() {
                 <Clock className="h-3 w-3" />{" "}
                 {supplierLocked
                   ? `${selectedSupplier?.name ?? "NCC đang chọn"} đang bị khoá — hệ thống ngừng đồng bộ, không có lịch chạy`
-                  : `${selectedSupplier?.name ?? "NCC đang chọn"} không có lịch tự chạy (đang tắt)`}
+                  : supplierLocal
+                    ? "Kho nội bộ đọc trực tiếp dữ liệu trong hệ thống — chỉ đồng bộ khi bấm tay"
+                    : `${selectedSupplier?.name ?? "NCC đang chọn"} không có lịch tự chạy (đang tắt)`}
               </span>
             )}
           </div>
@@ -576,11 +591,13 @@ export default function AdminSyncPage() {
               </label>
               <button
                 type="button"
-                disabled={supplierLocked}
+                disabled={autoSyncDisabled}
                 title={
                   supplierLocked
                     ? "Nhà cung cấp đang bị khoá — mở khoá trước khi bật đồng bộ tự động"
-                    : undefined
+                    : supplierLocal
+                      ? "Kho nội bộ không có nguồn từ xa để hẹn giờ — bấm “Đồng bộ ngay” khi cần đối soát tồn kho"
+                      : undefined
                 }
                 onClick={() =>
                   setSyncSettings({
@@ -591,20 +608,24 @@ export default function AdminSyncPage() {
                 className={`w-full h-9 rounded-lg border px-3 text-xs font-bold text-left flex items-center justify-between transition-colors ${
                   supplierLocked
                     ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 cursor-not-allowed"
-                    : syncSettings.isAutoSyncEnabled
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600"
-                      : "bg-muted border-muted text-muted-foreground"
+                    : supplierLocal
+                      ? "bg-muted border-muted text-muted-foreground cursor-not-allowed"
+                      : syncSettings.isAutoSyncEnabled
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600"
+                        : "bg-muted border-muted text-muted-foreground"
                 }`}
               >
                 <span>
                   {supplierLocked
                     ? "Đang TẮT · NCC bị khoá"
-                    : syncSettings.isAutoSyncEnabled
-                      ? "Đang BẬT tự động"
-                      : "Đang TẮT"}
+                    : supplierLocal
+                      ? "Cục bộ · không hẹn giờ"
+                      : syncSettings.isAutoSyncEnabled
+                        ? "Đang BẬT tự động"
+                        : "Đang TẮT"}
                 </span>
                 <span
-                  className={`h-2.5 w-2.5 rounded-full ${supplierLocked ? "bg-amber-500" : syncSettings.isAutoSyncEnabled ? "bg-emerald-500" : "bg-muted-foreground"}`}
+                  className={`h-2.5 w-2.5 rounded-full ${supplierLocked ? "bg-amber-500" : supplierLocal ? "bg-sky-500" : syncSettings.isAutoSyncEnabled ? "bg-emerald-500" : "bg-muted-foreground"}`}
                 />
               </button>
             </div>
@@ -615,12 +636,14 @@ export default function AdminSyncPage() {
                   Tần suất đồng bộ
                 </label>
                 <span className="text-[10px] text-muted-foreground">
-                  Áp dụng cho {selectedSupplier?.name ?? "NCC đang chọn"}
+                  {supplierLocal
+                    ? "Không áp dụng cho kho nội bộ"
+                    : `Áp dụng cho ${selectedSupplier?.name ?? "NCC đang chọn"}`}
                 </span>
               </div>
               <select
                 value={syncSettings.syncInterval}
-                disabled={supplierLocked}
+                disabled={autoSyncDisabled}
                 onChange={(e) =>
                   setSyncSettings({
                     ...syncSettings,
@@ -642,11 +665,13 @@ export default function AdminSyncPage() {
                 size="sm"
                 variant="outline"
                 onClick={handleSaveSettings}
-                disabled={savingSettings || supplierLocked}
+                disabled={savingSettings || autoSyncDisabled}
                 title={
                   supplierLocked
                     ? "Nhà cung cấp đang bị khoá — mở khoá trước khi đổi cấu hình đồng bộ"
-                    : undefined
+                    : supplierLocal
+                      ? "Kho nội bộ không có lịch tự động để cấu hình"
+                      : undefined
                 }
                 className="w-full h-9 text-xs font-bold"
               >

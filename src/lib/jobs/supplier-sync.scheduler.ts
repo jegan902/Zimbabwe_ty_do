@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/utils/db";
 import logger from "@/lib/utils/logger";
 import { syncSupplierProducts } from "@/lib/services/supplier.service";
+import { isLocalAdapter } from "@/lib/suppliers/registry";
 import { withLock } from "@/lib/cache/cache";
 import {
   ensureSupplierSyncSettings,
@@ -25,7 +26,7 @@ export {
 } from "@/lib/jobs/sync-settings";
 
 /**
- * Find ACTIVE suppliers with auto-sync due and run sync (with Redis lock).
+ * Find suppliers that are not locked with auto-sync due and run sync (with Redis lock).
  */
 export async function runDueSupplierSyncs(): Promise<{
   checked: number;
@@ -38,7 +39,7 @@ export async function runDueSupplierSyncs(): Promise<{
   await ensureSupplierSyncSettings();
 
   const now = new Date();
-  const due = await prisma.supplier.findMany({
+  const dueRows = await prisma.supplier.findMany({
     where: {
       // "Ngừng bán" vẫn phải giữ giá/tồn mới, chỉ "Khoá" mới rời pipeline: nên
       // bộ lọc là "không bị khoá" chứ không phải "đang bán".
@@ -53,9 +54,13 @@ export async function runDueSupplierSyncs(): Promise<{
     select: {
       id: true,
       name: true,
+      adapterKey: true,
       syncSettings: { select: { syncInterval: true } },
     },
   });
+
+  // "Kho nội bộ" reads this same database, so a timer only burns log rows.
+  const due = dueRows.filter((supplier) => !isLocalAdapter(supplier.adapterKey));
 
   let ran = 0;
   let skipped = 0;

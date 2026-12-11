@@ -11,6 +11,7 @@ import { d, computeSellingPrice } from "@/lib/utils/money";
 import { encryptData, decryptData } from "@/lib/utils/crypto";
 import {
   ConflictError,
+  InsufficientSupplierBalanceError,
   NotFoundError,
   ValidationError,
 } from "@/lib/utils/errors";
@@ -420,9 +421,22 @@ export async function checkoutDirect(
   if (supplier.supportsBalanceApi && supplierBalance) {
     const currentBal = d(supplierBalance.balance.toString());
     if (currentBal.lessThan(totalCost)) {
-      throw new ConflictError(
-        "Hệ thống đang bảo trì nguồn hàng, vui lòng thử lại sau ít phút",
+      // The shop's own account at the supplier is out of money, so this product
+      // cannot be delivered right now. The customer is told what they can act on
+      // (out of stock) instead of a maintenance message they cannot understand;
+      // the real cause stays in the log and in the error code
+      // (SUPPLIER_INSUFFICIENT_BALANCE) for admins and partner integrations.
+      logger.warn(
+        {
+          supplierId: supplier.id,
+          supplierBalance: currentBal.toFixed(2),
+          required: totalCost.toFixed(2),
+          productId: product.id,
+          quantity,
+        },
+        "Supplier balance is too low for this checkout",
       );
+      throw new InsufficientSupplierBalanceError("Sản phẩm này đã hết hàng");
     }
   }
 

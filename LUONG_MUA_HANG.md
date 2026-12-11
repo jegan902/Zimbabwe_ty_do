@@ -117,7 +117,10 @@ sequenceDiagram
    - Frontend sẽ hiển thị thông báo popup: *"Giá sản phẩm vừa được cập nhật từ nhà cung cấp sang 15.000đ. Bạn có đồng ý tiếp tục mua không?"*. Khách hàng phải bấm đồng ý thì đơn hàng mới được tạo.
 4. **Kiểm tra số dư quỹ NCC của hệ thống:**
    - Kiểm tra xem số dư tiền của shop tại tài khoản NCC (`SupplierBalance`) có đủ để chi trả `totalCost` hay không.
-   - Nếu số dư không đủ, hệ thống chặn đơn và thông báo: *"Hệ thống đang bảo trì nguồn hàng, vui lòng thử lại sau ít phút"*, đồng thời kích hoạt cảnh báo số dư thấp cho quản trị viên nạp thêm tiền vào NCC.
+   - Nếu số dư không đủ, hệ thống chặn đơn, trả `409` với mã `SUPPLIER_INSUFFICIENT_BALANCE` và thông báo
+     phía khách: *"Sản phẩm này đã hết hàng"* — khách nhận được điều họ có thể hành động (chọn sản phẩm khác)
+     thay vì thông báo bảo trì khó hiểu. Nguyên nhân thật (`supplierId`, số dư hiện tại, số tiền cần) được ghi
+     log `warn` để admin nạp thêm tiền; cảnh báo số dư thấp vẫn do job `balance-refresh` gửi email.
 
 ### Giai Đoạn 4: Khóa tiền ví khách hàng (2-Phase Commit: Reservation)
 1. Sinh mã đơn hàng duy nhất dạng: `DH` + 6 số thời gian + 3 ký tự ngẫu nhiên (Ví dụ: `DH284910KZ8`).

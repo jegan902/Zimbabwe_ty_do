@@ -22,7 +22,11 @@ export async function ensureSupplierSyncSettings(): Promise<void> {
     // "Ngừng bán" vẫn được đồng bộ (không bán thôi), nên chỉ loại nhà cung cấp
     // đang bị khoá khỏi lần tạo cài đặt tự động.
     where: { status: { not: "SUSPENDED" } },
-    select: { id: true, adapterKey: true, syncSettings: { select: { id: true } } },
+    select: {
+      id: true,
+      adapterKey: true,
+      syncSettings: { select: { id: true } },
+    },
   });
 
   const now = new Date();

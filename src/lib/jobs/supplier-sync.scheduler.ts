@@ -60,7 +60,9 @@ export async function runDueSupplierSyncs(): Promise<{
   });
 
   // "Kho nội bộ" reads this same database, so a timer only burns log rows.
-  const due = dueRows.filter((supplier) => !isLocalAdapter(supplier.adapterKey));
+  const due = dueRows.filter(
+    (supplier) => !isLocalAdapter(supplier.adapterKey),
+  );
 
   let ran = 0;
   let skipped = 0;

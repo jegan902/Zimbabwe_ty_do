@@ -21,9 +21,15 @@ export const POST = apiRoute(async (request: NextRequest) => {
       {
         totalSuppliers: 0,
         results: [],
-        summary: { totalProducts: 0, newProducts: 0, updatedProducts: 0, priceChangedProducts: 0, failedProducts: 0 },
+        summary: {
+          totalProducts: 0,
+          newProducts: 0,
+          updatedProducts: 0,
+          priceChangedProducts: 0,
+          failedProducts: 0,
+        },
       },
-      "Không có nhà cung cấp nào đang hoạt động để đồng bộ"
+      "Không có nhà cung cấp nào đang hoạt động để đồng bộ",
     );
   }
 
@@ -68,6 +74,6 @@ export const POST = apiRoute(async (request: NextRequest) => {
       summary,
       results,
     },
-    `Đồng bộ hoàn tất ${activeSuppliers.length} nhà cung cấp: +${summary.newProducts} mới, ${summary.updatedProducts} cập nhật, ${summary.priceChangedProducts} đổi giá`
+    `Đồng bộ hoàn tất ${activeSuppliers.length} nhà cung cấp: +${summary.newProducts} mới, ${summary.updatedProducts} cập nhật, ${summary.priceChangedProducts} đổi giá`,
   );
 });

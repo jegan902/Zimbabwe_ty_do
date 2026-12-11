@@ -466,7 +466,9 @@ function AdminProductsPageContent() {
         throw new Error(
           json.message || json.error?.message || "Cập nhật trạng thái thất bại",
         );
-      const finalStatus = json.data?.status as ProductItem["status"] | undefined;
+      const finalStatus = json.data?.status as
+        | ProductItem["status"]
+        | undefined;
       toast.success(
         freezing
           ? `Đã NGỪNG CẬP NHẬT "${product.name}": sản phẩm không bán và đồng bộ sẽ bỏ qua.`

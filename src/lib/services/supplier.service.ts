@@ -169,8 +169,7 @@ export async function resolveReleaseStatuses(
     const liveStatuses = product.mappings.map((mapping) =>
       autoProductStatus({
         supplierActive: mapping.supplierProduct?.supplier?.status === "ACTIVE",
-        itemActive:
-          mapping.supplierProduct?.normalizedStatus === "ACTIVE",
+        itemActive: mapping.supplierProduct?.normalizedStatus === "ACTIVE",
         stock: mapping.supplierProduct?.stock ?? null,
       }),
     );

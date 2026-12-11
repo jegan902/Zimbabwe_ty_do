@@ -45,9 +45,7 @@ export function supplierBlockLevel(
 
 /** Câu hướng dẫn tương ứng với mức chặn, để admin biết bấm nút nào. */
 export function supplierBlockNotice(level: SupplierBlock): string {
-  return level === "LOCKED"
-    ? SUPPLIER_LOCKED_NOTICE
-    : SUPPLIER_STOPPED_NOTICE;
+  return level === "LOCKED" ? SUPPLIER_LOCKED_NOTICE : SUPPLIER_STOPPED_NOTICE;
 }
 
 /**

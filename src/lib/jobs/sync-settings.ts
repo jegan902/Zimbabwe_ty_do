@@ -5,7 +5,11 @@ export const SYNC_INTERVAL_OPTIONS = [60, 300, 900, 1800, 3600] as const;
 export const DEFAULT_SYNC_INTERVAL = 300;
 
 export function normalizeSyncInterval(seconds: number): number {
-  if (SYNC_INTERVAL_OPTIONS.includes(seconds as (typeof SYNC_INTERVAL_OPTIONS)[number])) {
+  if (
+    SYNC_INTERVAL_OPTIONS.includes(
+      seconds as (typeof SYNC_INTERVAL_OPTIONS)[number],
+    )
+  ) {
     return seconds;
   }
   return DEFAULT_SYNC_INTERVAL;
@@ -34,12 +38,15 @@ export async function ensureSupplierSyncSettings(): Promise<void> {
   }
 }
 
-export async function scheduleNextSync(supplierId: string, intervalSeconds?: number) {
+export async function scheduleNextSync(
+  supplierId: string,
+  intervalSeconds?: number,
+) {
   const existing = await prisma.supplierSyncSettings.findUnique({
     where: { supplierId },
   });
   const interval = normalizeSyncInterval(
-    intervalSeconds ?? existing?.syncInterval ?? DEFAULT_SYNC_INTERVAL
+    intervalSeconds ?? existing?.syncInterval ?? DEFAULT_SYNC_INTERVAL,
   );
   const nextSyncAt = new Date(Date.now() + interval * 1000);
 

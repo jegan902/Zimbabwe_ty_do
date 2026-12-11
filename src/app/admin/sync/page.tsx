@@ -91,13 +91,7 @@ function NextRunCountdown({ target }: { target: string }) {
 }
 
 /** Flat list of SKUs a run touched, with the before/after note recorded server-side. */
-function SyncItemList({
-  items,
-  empty,
-}: {
-  items: any[];
-  empty: string;
-}) {
+function SyncItemList({ items, empty }: { items: any[]; empty: string }) {
   if (items.length === 0) {
     return (
       <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
@@ -1027,7 +1021,9 @@ export default function AdminSyncPage() {
                               <th className="py-2 px-3">Sản phẩm</th>
                               <th className="py-2 px-3 text-right">Giá nhập</th>
                               <th className="py-2 px-3 text-right">Giá bán</th>
-                              <th className="py-2 px-3 text-right">Lợi nhuận</th>
+                              <th className="py-2 px-3 text-right">
+                                Lợi nhuận
+                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y">

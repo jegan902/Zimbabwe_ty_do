@@ -28,7 +28,7 @@ async function main() {
     try {
       const result = await syncSupplierProducts(supplier.id, "SCHEDULED");
       console.log(
-        `  ${result.status}: total=${result.totalProducts} new=${result.newProducts} updated=${result.updatedProducts} priceChanged=${result.priceChangedProducts} deactivated=${result.deactivatedProducts} failed=${result.failedProducts} (${result.durationMs}ms)`
+        `  ${result.status}: total=${result.totalProducts} new=${result.newProducts} updated=${result.updatedProducts} priceChanged=${result.priceChangedProducts} deactivated=${result.deactivatedProducts} failed=${result.failedProducts} (${result.durationMs}ms)`,
       );
       if (result.status === "FAILED") failed++;
     } catch (err) {

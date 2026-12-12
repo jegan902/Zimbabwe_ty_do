@@ -7,11 +7,16 @@ import { Toaster } from "@/components/ui/sonner";
 import { CatalogRealtime } from "@/components/portal/catalog-realtime";
 
 export const metadata: Metadata = {
-  title: "DIGISHOP - Nền tảng Tài Khoản Số Đa Nhà Cung Cấp Tự Động",
-  description: "Website trung gian phân phối tài khoản số đa nhà cung cấp, thanh toán tự động, bàn giao tức thì",
+  title: "MKHDigital - Nền tảng Tài Khoản Số Đa Nhà Cung Cấp Tự Động",
+  description:
+    "Website trung gian phân phối tài khoản số đa nhà cung cấp, thanh toán tự động, bàn giao tức thì",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="vi" className="h-full antialiased font-sans">
       <body className="min-h-full flex flex-col bg-background text-foreground">

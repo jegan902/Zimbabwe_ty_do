@@ -16,9 +16,9 @@ import {
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Chính Sách Bảo Mật | DIGISHOP",
+  title: "Chính Sách Bảo Mật | MKHDigital",
   description:
-    "Tìm hiểu cách DIGISHOP thu thập, sử dụng và bảo vệ thông tin cá nhân của bạn khi sử dụng dịch vụ mua bán tài khoản số.",
+    "Tìm hiểu cách MKHDigital thu thập, sử dụng và bảo vệ thông tin cá nhân của bạn khi sử dụng dịch vụ mua bán tài khoản số.",
 };
 
 const sections = [
@@ -73,7 +73,7 @@ const sections = [
     content: [
       {
         sub: "Mã hóa truyền tải",
-        text: "Toàn bộ kết nối đến DIGISHOP sử dụng HTTPS/TLS. Thông tin tài khoản bàn giao trong đơn hàng được mã hóa AES-256 trước khi lưu vào cơ sở dữ liệu.",
+        text: "Toàn bộ kết nối đến MKHDigital sử dụng HTTPS/TLS. Thông tin tài khoản bàn giao trong đơn hàng được mã hóa AES-256 trước khi lưu vào cơ sở dữ liệu.",
       },
       {
         sub: "Xác thực phiên làm việc",
@@ -119,7 +119,7 @@ const sections = [
       },
       {
         sub: "Không có cookie theo dõi",
-        text: "DIGISHOP không sử dụng Google Analytics, Facebook Pixel hay bất kỳ cookie theo dõi quảng cáo nào. Chúng tôi không theo dõi hành vi duyệt web của bạn trên các trang khác.",
+        text: "MKHDigital không sử dụng Google Analytics, Facebook Pixel hay bất kỳ cookie theo dõi quảng cáo nào. Chúng tôi không theo dõi hành vi duyệt web của bạn trên các trang khác.",
       },
     ],
   },
@@ -164,9 +164,9 @@ export default function ChinhSachBaoMatPage() {
             </span>
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            DIGISHOP cam kết bảo mật thông tin cá nhân theo tiêu chuẩn cao
-            nhất. Tài liệu này giải thích rõ chúng tôi thu thập gì, dùng để
-            làm gì và bảo vệ như thế nào.
+            MKHDigital cam kết bảo mật thông tin cá nhân theo tiêu chuẩn cao
+            nhất. Tài liệu này giải thích rõ chúng tôi thu thập gì, dùng để làm
+            gì và bảo vệ như thế nào.
           </p>
           <p className="text-xs text-muted-foreground">
             Cập nhật lần cuối:{" "}

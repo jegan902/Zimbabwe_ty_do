@@ -46,7 +46,7 @@ export function Footer() {
 
         <div className="border-t pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-muted-foreground gap-4">
           <p>
-            © {new Date().getFullYear()} DIGISHOP Multi-Supplier Marketplace.
+            © {new Date().getFullYear()} MKHDigital Multi-Supplier Marketplace.
           </p>
           <div className="flex items-center gap-6">
             <Link

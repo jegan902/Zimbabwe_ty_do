@@ -32,7 +32,9 @@ describe("totp", () => {
   it("round-trips base32", () => {
     const buffer = Buffer.from("12345678901234567890", "ascii");
     expect(base32Encode(buffer)).toBe(RFC_SECRET);
-    expect(base32Decode(RFC_SECRET).toString("ascii")).toBe("12345678901234567890");
+    expect(base32Decode(RFC_SECRET).toString("ascii")).toBe(
+      "12345678901234567890",
+    );
   });
 
   it("generates a 32-character secret", () => {
@@ -57,17 +59,21 @@ describe("totp", () => {
     const previousStep = totpAt(secret, now - 30_000);
 
     expect(verifyTotp(secret, previousStep, { timestampMs: now })).toBe(true);
-    expect(verifyTotp(secret, previousStep, { timestampMs: now + 90_000 })).toBe(false);
+    expect(
+      verifyTotp(secret, previousStep, { timestampMs: now + 90_000 }),
+    ).toBe(false);
   });
 
   it("builds an otpauth URI with issuer and digits", () => {
     const url = buildOtpAuthUrl({
       secret: "JBSWY3DPEHPK3PXP",
       accountName: "admin@digishop.com",
-      issuer: "Digishop",
+      issuer: "MKHDigital",
     });
 
-    expect(url.startsWith("otpauth://totp/Digishop%3Aadmin%40digishop.com?")).toBe(true);
+    expect(
+      url.startsWith("otpauth://totp/MKHDigital%3Aadmin%40digishop.com?"),
+    ).toBe(true);
     expect(url).toContain("secret=JBSWY3DPEHPK3PXP");
     expect(url).toContain("digits=6");
     expect(url).toContain("period=30");

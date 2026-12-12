@@ -16,7 +16,7 @@ const RECOVERY_CODE_COUNT = 8;
 const TWO_FACTOR_DISABLED_CODES = ["0", "false", "no", "off"];
 
 export function twoFactorIssuer(): string {
-  return process.env.TWO_FACTOR_ISSUER?.trim() || "Digishop";
+  return process.env.TWO_FACTOR_ISSUER?.trim() || "MKHDigital";
 }
 
 /**
@@ -44,7 +44,9 @@ function parseRecoveryHashes(raw: string | null): string[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string")
+      : [];
   } catch {
     return [];
   }
@@ -56,7 +58,10 @@ function decryptSecret(stored: string): string {
   } catch (error) {
     // Key rotated without `npm run db:reencrypt-secrets`: fail closed instead of
     // accepting any code, and leave an explicit trail for the operator.
-    logger.error({ err: error }, "Cannot decrypt 2FA secret (ENCRYPTION_KEY changed?)");
+    logger.error(
+      { err: error },
+      "Cannot decrypt 2FA secret (ENCRYPTION_KEY changed?)",
+    );
     throw new AppError(
       500,
       "TWO_FACTOR_UNREADABLE",
@@ -81,17 +86,25 @@ export interface TwoFactorState {
   required: boolean;
 }
 
-export async function getTwoFactorState(userId: string): Promise<TwoFactorState> {
+export async function getTwoFactorState(
+  userId: string,
+): Promise<TwoFactorState> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: userTwoFactorSelect,
   });
-  if (!user) throw new AppError(401, "AUTHENTICATION_ERROR", "Phiên đăng nhập không hợp lệ");
+  if (!user)
+    throw new AppError(
+      401,
+      "AUTHENTICATION_ERROR",
+      "Phiên đăng nhập không hợp lệ",
+    );
 
   return {
     enabled: Boolean(user.twoFactorEnabledAt),
     pending: Boolean(user.twoFactorSecretEnc) && !user.twoFactorEnabledAt,
-    recoveryCodesRemaining: parseRecoveryHashes(user.twoFactorRecoveryCodes).length,
+    recoveryCodesRemaining: parseRecoveryHashes(user.twoFactorRecoveryCodes)
+      .length,
     required: isAdminTwoFactorRequired(),
   };
 }
@@ -109,9 +122,18 @@ export async function startTwoFactorEnrollment(user: {
     where: { id: user.id },
     select: { twoFactorEnabledAt: true },
   });
-  if (!existing) throw new AppError(401, "AUTHENTICATION_ERROR", "Phiên đăng nhập không hợp lệ");
+  if (!existing)
+    throw new AppError(
+      401,
+      "AUTHENTICATION_ERROR",
+      "Phiên đăng nhập không hợp lệ",
+    );
   if (existing.twoFactorEnabledAt) {
-    throw new AppError(409, "TWO_FACTOR_ALREADY_ENABLED", "Tài khoản đã bật 2FA");
+    throw new AppError(
+      409,
+      "TWO_FACTOR_ALREADY_ENABLED",
+      "Tài khoản đã bật 2FA",
+    );
   }
 
   const secret = generateTotpSecret();
@@ -147,7 +169,11 @@ export async function confirmTwoFactorEnrollment(
     throw new ValidationError("Chưa có thiết lập 2FA nào đang chờ xác nhận");
   }
   if (user.twoFactorEnabledAt) {
-    throw new AppError(409, "TWO_FACTOR_ALREADY_ENABLED", "Tài khoản đã bật 2FA");
+    throw new AppError(
+      409,
+      "TWO_FACTOR_ALREADY_ENABLED",
+      "Tài khoản đã bật 2FA",
+    );
   }
 
   if (!verifyTotp(decryptSecret(user.twoFactorSecretEnc), code)) {
@@ -163,7 +189,9 @@ export async function confirmTwoFactorEnrollment(
     where: { id: userId },
     data: {
       twoFactorEnabledAt: new Date(),
-      twoFactorRecoveryCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+      twoFactorRecoveryCodes: JSON.stringify(
+        recoveryCodes.map(hashRecoveryCode),
+      ),
     },
   });
 
@@ -206,10 +234,17 @@ export async function verifySecondFactor(
 }
 
 /** Turns the second factor off. Requires a valid code so a stolen cookie is not enough. */
-export async function disableTwoFactor(userId: string, code: string): Promise<void> {
+export async function disableTwoFactor(
+  userId: string,
+  code: string,
+): Promise<void> {
   const verified = await verifySecondFactor(userId, code);
   if (!verified) {
-    throw new AppError(400, "TWO_FACTOR_CODE_INVALID", "Mã xác thực không đúng");
+    throw new AppError(
+      400,
+      "TWO_FACTOR_CODE_INVALID",
+      "Mã xác thực không đúng",
+    );
   }
 
   await prisma.user.update({
@@ -229,14 +264,20 @@ export async function regenerateRecoveryCodes(
 ): Promise<{ recoveryCodes: string[] }> {
   const verified = await verifySecondFactor(userId, code);
   if (!verified) {
-    throw new AppError(400, "TWO_FACTOR_CODE_INVALID", "Mã xác thực không đúng");
+    throw new AppError(
+      400,
+      "TWO_FACTOR_CODE_INVALID",
+      "Mã xác thực không đúng",
+    );
   }
 
   const recoveryCodes = generateRecoveryCodes(RECOVERY_CODE_COUNT);
   await prisma.user.update({
     where: { id: userId },
     data: {
-      twoFactorRecoveryCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+      twoFactorRecoveryCodes: JSON.stringify(
+        recoveryCodes.map(hashRecoveryCode),
+      ),
     },
   });
 

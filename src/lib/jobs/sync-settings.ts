@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/utils/db";
+import { isLocalAdapter } from "@/lib/suppliers/registry";
 
 /** Allowed auto-sync intervals (seconds). */
 export const SYNC_INTERVAL_OPTIONS = [60, 300, 900, 1800, 3600] as const;
@@ -21,7 +22,11 @@ export async function ensureSupplierSyncSettings(): Promise<void> {
     // "Ngừng bán" vẫn được đồng bộ (không bán thôi), nên chỉ loại nhà cung cấp
     // đang bị khoá khỏi lần tạo cài đặt tự động.
     where: { status: { not: "SUSPENDED" } },
-    select: { id: true, syncSettings: { select: { id: true } } },
+    select: {
+      id: true,
+      adapterKey: true,
+      syncSettings: { select: { id: true } },
+    },
   });
 
   const now = new Date();
@@ -31,8 +36,9 @@ export async function ensureSupplierSyncSettings(): Promise<void> {
       data: {
         supplierId: supplier.id,
         syncInterval: DEFAULT_SYNC_INTERVAL,
-        isAutoSyncEnabled: true,
-        nextSyncAt: now,
+        // "Kho nội bộ" has nothing to poll; it only recounts when asked.
+        isAutoSyncEnabled: !isLocalAdapter(supplier.adapterKey),
+        nextSyncAt: isLocalAdapter(supplier.adapterKey) ? null : now,
       },
     });
   }

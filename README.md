@@ -16,6 +16,8 @@ Yêu cầu: Docker Desktop, Node 20+.
 
 Hướng dẫn từng bước cho người mới clone repo: [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md).
 
+Đưa lên production (mua gì, đăng ký ở đâu, 9 bước): [LEN_PRODUCTION_DON_GIAN.md](LEN_PRODUCTION_DON_GIAN.md).
+
 ```bash
 # 1. Biến môi trường
 #    cp .env.example .env  (mẫu đầy đủ + giải thích từng biến)

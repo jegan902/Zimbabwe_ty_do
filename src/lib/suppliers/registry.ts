@@ -70,6 +70,17 @@ export function hasAdapter(adapterKey: string): boolean {
 }
 
 /**
+ * True for adapters that never call a remote API ("Kho nội bộ").
+ * Their data already lives in this database, so polling them on a timer is
+ * pointless — only an explicit recount is meaningful.
+ */
+export function isLocalAdapter(adapterKey: string | null | undefined): boolean {
+  if (!adapterKey) return false;
+  const adapter = ADAPTERS[adapterKey];
+  return adapter?.requiresCredentials === false;
+}
+
+/**
  * Builds the runtime context for a supplier row.
  *
  * The API key is decrypted here and lives only in memory for the duration of the

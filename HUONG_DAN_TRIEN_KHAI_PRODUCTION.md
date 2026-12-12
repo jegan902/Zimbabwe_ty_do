@@ -135,6 +135,19 @@ Chuẩn bị **trước** khi thuê server, vì nhiều thứ cần chờ duyệ
 > **Đừng chọn gói 1 GB RAM** nếu chạy chung Postgres: `npm run build` (Next + Turbopack) rất dễ OOM killer.
 > Nếu buộc phải dùng, tạo swap 2 GB ở Bước 2.
 
+#### Gợi ý gói cụ thể trên AZDIGI (Pro VPS, giá 3 tháng, chưa VAT)
+
+| Gói                           | Cấu hình                     | Giá/tháng | Phù hợp?                                                                                  |
+| ----------------------------- | ---------------------------- | --------- | ----------------------------------------------------------------------------------------- |
+| Pro VPS Platinum - 1/2        | 1–2 vCPU / 1–2 GB / 10–20 GB | 119–239k  | ❌ 1 GB OOM khi `npm run build`; 20 GB đĩa sẽ đầy vì WAL + backup                         |
+| **Pro VPS - 3**               | 3 vCPU / 3 GB / 40 GB SSD    | ~323k     | ⚠️ Chạy được nếu bật swap 2 GB (mục 2.6)                                                  |
+| **Pro VPS - 4**               | 4 vCPU / 4 GB / 60 GB SSD    | ~455k     | ✅ **Khuyến nghị** — khớp cấu hình ở bảng trên, dư đĩa cho backup                         |
+| Pro VPS Platinum - 4          | 4 vCPU / 4 GB / 40 GB SSD    | ~455k     | ✅ Cùng giá, CPU Platinum + 200Mbps, đổi lại ít hơn 20 GB đĩa                             |
+| X-Platinum VPS / Cloud Server | NVMe RAID-10, từ 79k         | tuỳ gói   | ✅ Nếu shop bán thật: NVMe IOPS tốt hơn cho Postgres (AZDIGI tự khuyên dòng này cho TMĐT) |
+
+Lưu ý khi mua ở AZDIGI: VPS là **unmanaged** (bạn tự cài Node/Postgres theo tài liệu này), backup
+hàng tuần của AZDIGI **không thay** backup riêng ở Bước 16, và trả chu kỳ 12 tháng rẻ hơn ~15–20%.
+
 ---
 
 ## A3. Worksheet: điền hết thông tin trước khi thuê server

@@ -30,34 +30,34 @@ Một VPS là đủ cho < 1.000 khách/ngày. Chưa cần thuê nhiều máy, ch
 
 ### Bắt buộc
 
-| # | Cần gì | Để làm gì | Mua / đăng ký ở đâu | Giá tham khảo |
-|---|--------|-----------|---------------------|----------------|
-| 1 | **Tên miền** | Địa chỉ website + HTTPS + webhook | [Tenten](https://tenten.vn) · [PA Việt Nam](https://www.pavietnam.vn) · [Nhân Hòa](https://nhanhoa.com) · [Namecheap](https://www.namecheap.com) | .com ~250–400k/năm · .vn ~700k–1tr/năm |
-| 2 | **VPS Linux** | Chạy app + Postgres + Redis | [Vietnix](https://vietnix.vn) · [AZDIGI](https://azdigi.com) · [Vultr](https://www.vultr.com) · [DigitalOcean](https://www.digitalocean.com) · [Hetzner](https://www.hetzner.com) | 2 vCPU / 4 GB / 80 GB: ~250–500k/tháng |
-| 3 | **Tài khoản SePay** | Tự cộng tiền vào ví khi khách chuyển khoản | [sepay.vn](https://sepay.vn) → [my.sepay.vn](https://my.sepay.vn) | Miễn phí mở tài khoản |
-| 4 | **Tài khoản ngân hàng** | Nhận tiền thật + sinh mã VietQR | Ngân hàng bất kỳ có trong [danh sách BIN](https://www.vietqr.io/danh-sach-ngan-hang) | Theo phí ngân hàng |
-| 5 | **SMTP gửi email** | OTP quên mật khẩu, email cảnh báo | [Brevo](https://www.brevo.com) (300 mail/ngày free) · [Resend](https://resend.com) · [Gmail App Password](https://myaccount.google.com/apppasswords) | 0đ → ~$15/tháng |
-| 6 | **API nhà cung cấp** | Có hàng để bán (tự động đồng bộ + mua hộ) | Do đối tác cấp trực tiếp (QuangVinh, ShopFB2027). Cần `BASE_URL` + `API_KEY` | Theo hợp đồng |
+| #   | Cần gì                  | Để làm gì                                  | Mua / đăng ký ở đâu                                                                                                                                                               | Giá tham khảo                          |
+| --- | ----------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 1   | **Tên miền**            | Địa chỉ website + HTTPS + webhook          | [Tenten](https://tenten.vn) · [PA Việt Nam](https://www.pavietnam.vn) · [Nhân Hòa](https://nhanhoa.com) · [Namecheap](https://www.namecheap.com)                                  | .com ~250–400k/năm · .vn ~700k–1tr/năm |
+| 2   | **VPS Linux**           | Chạy app + Postgres + Redis                | [Vietnix](https://vietnix.vn) · [AZDIGI](https://azdigi.com) · [Vultr](https://www.vultr.com) · [DigitalOcean](https://www.digitalocean.com) · [Hetzner](https://www.hetzner.com) | 2 vCPU / 4 GB / 80 GB: ~250–500k/tháng |
+| 3   | **Tài khoản SePay**     | Tự cộng tiền vào ví khi khách chuyển khoản | [sepay.vn](https://sepay.vn) → [my.sepay.vn](https://my.sepay.vn)                                                                                                                 | Miễn phí mở tài khoản                  |
+| 4   | **Tài khoản ngân hàng** | Nhận tiền thật + sinh mã VietQR            | Ngân hàng bất kỳ có trong [danh sách BIN](https://www.vietqr.io/danh-sach-ngan-hang)                                                                                              | Theo phí ngân hàng                     |
+| 5   | **SMTP gửi email**      | OTP quên mật khẩu, email cảnh báo          | [Brevo](https://www.brevo.com) (300 mail/ngày free) · [Resend](https://resend.com) · [Gmail App Password](https://myaccount.google.com/apppasswords)                              | 0đ → ~$15/tháng                        |
+| 6   | **API nhà cung cấp**    | Có hàng để bán (tự động đồng bộ + mua hộ)  | Do đối tác cấp trực tiếp (QuangVinh, ShopFB2027). Cần `BASE_URL` + `API_KEY`                                                                                                      | Theo hợp đồng                          |
 
 > Không có đối tác nào vẫn chạy được: dùng **Kho nội bộ** (`/admin/stock`) tự nhập tài khoản/tồn kho tay.
 
 ### Nên có (miễn phí, thêm 15 phút)
 
-| Cần gì | Để làm gì | Đăng ký |
-|--------|-----------|---------|
-| UptimeRobot | Ping `/api/health` mỗi 5 phút, báo khi sập | [uptimerobot.com](https://uptimerobot.com) |
-| GitHub private repo | Kéo code lên server, không lộ source | [github.com](https://github.com) |
-| Cloudflare / Backblaze | Chứa bản backup ngoài VPS | [Cloudflare R2](https://developers.cloudflare.com/r2/) · [Backblaze B2](https://www.backblaze.com/cloud-storage) |
-| Google Authenticator | Bật 2FA cho admin | App Store / CH Play |
+| Cần gì                 | Để làm gì                                  | Đăng ký                                                                                                          |
+| ---------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| UptimeRobot            | Ping `/api/health` mỗi 5 phút, báo khi sập | [uptimerobot.com](https://uptimerobot.com)                                                                       |
+| GitHub private repo    | Kéo code lên server, không lộ source       | [github.com](https://github.com)                                                                                 |
+| Cloudflare / Backblaze | Chứa bản backup ngoài VPS                  | [Cloudflare R2](https://developers.cloudflare.com/r2/) · [Backblaze B2](https://www.backblaze.com/cloud-storage) |
+| Google Authenticator   | Bật 2FA cho admin                          | App Store / CH Play                                                                                              |
 
 ### Chi phí tháng đầu (ước tính)
 
-| Khoản | Tiền |
-|-------|------|
-| VPS 2 vCPU / 4 GB | 250.000 – 500.000đ |
-| Tên miền .com (chia 12 tháng) | ~25.000đ |
-| SePay + SMTP + UptimeRobot | 0đ |
-| **Tổng** | **~300.000 – 550.000đ/tháng** |
+| Khoản                         | Tiền                          |
+| ----------------------------- | ----------------------------- |
+| VPS 2 vCPU / 4 GB             | 250.000 – 500.000đ            |
+| Tên miền .com (chia 12 tháng) | ~25.000đ                      |
+| SePay + SMTP + UptimeRobot    | 0đ                            |
+| **Tổng**                      | **~300.000 – 550.000đ/tháng** |
 
 ---
 
@@ -147,17 +147,17 @@ openssl rand -base64 32       # dán vào ARGON2_SECRET
 
 Mở `.env` và điền tối thiểu:
 
-| Biến | Giá trị |
-|------|---------|
-| `NODE_ENV` | `production` |
-| `DATABASE_URL` | `postgresql://marketplace:<mật-khẩu-đã-đặt-ở-Bước-4>@127.0.0.1:5432/marketplace?schema=public` |
-| `REDIS_URL` | `redis://127.0.0.1:6379` |
-| `SESSION_SECRET` | chuỗi vừa sinh |
-| `ENCRYPTION_KEY` | 64 ký tự hex vừa sinh — **đặt 1 lần, không đổi sau** |
-| `ARGON2_SECRET` | chuỗi vừa sinh — đổi sau là mọi mật khẩu cũ hỏng |
-| `NEXT_PUBLIC_APP_URL` | `https://shop-cua-ban.com` (không có `/` cuối) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | tài khoản admin, mật khẩu ≥ 16 ký tự |
-| `SYNC_WORKER_ENABLED` | `true` (chỉ bật ở **một** máy) |
+| Biến                             | Giá trị                                                                                        |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                       | `production`                                                                                   |
+| `DATABASE_URL`                   | `postgresql://marketplace:<mật-khẩu-đã-đặt-ở-Bước-4>@127.0.0.1:5432/marketplace?schema=public` |
+| `REDIS_URL`                      | `redis://127.0.0.1:6379`                                                                       |
+| `SESSION_SECRET`                 | chuỗi vừa sinh                                                                                 |
+| `ENCRYPTION_KEY`                 | 64 ký tự hex vừa sinh — **đặt 1 lần, không đổi sau**                                           |
+| `ARGON2_SECRET`                  | chuỗi vừa sinh — đổi sau là mọi mật khẩu cũ hỏng                                               |
+| `NEXT_PUBLIC_APP_URL`            | `https://shop-cua-ban.com` (không có `/` cuối)                                                 |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | tài khoản admin, mật khẩu ≥ 16 ký tự                                                           |
+| `SYNC_WORKER_ENABLED`            | `true` (chỉ bật ở **một** máy)                                                                 |
 
 Hai lưu ý dễ sai:
 
@@ -269,24 +269,24 @@ Xong khi: có 1 đơn thật chạy hết luồng, 2FA bật, health xanh, backu
 
 ## 4. Lỗi hay gặp (thứ tự xuất hiện thường như sau)
 
-| Triệu chứng | Nguyên nhân hay gặp | Cách sửa nhanh |
-|-------------|---------------------|----------------|
-| `Can't reach database server (P1001)` | Viết `localhost` thay vì `127.0.0.1`, hoặc sai mật khẩu trong `DATABASE_URL` | Sửa URL, `docker compose ps` xem postgres healthy |
-| Trang trắng / 502 sau khi cài nginx | App chưa chạy hoặc sai cổng | `systemctl status digishop`, `curl -I http://127.0.0.1:3000` |
-| Đăng nhập không được, log `RATE_LIMIT_UNAVAILABLE` | Redis chưa chạy hoặc thiếu `REDIS_URL` | `docker compose ps`, kiểm tra `.env` |
-| Chuyển khoản mà ví không tăng | Sai `SEPAY_WEBHOOK_SECRET`, webhook trả 503 | Xem log `journalctl -u digishop`, đối chiếu secret Dashboard SePay |
-| `npm run build` bị kill (Out of memory) | RAM 1 GB | Thêm swap 2 GB hoặc nâng gói 2 GB+ |
-| `password authentication failed` khi migrate | `DATABASE_URL` không khớp `POSTGRES_PASSWORD` đã khởi tạo volume | Mật khẩu chỉ có hiệu lực lần `up` đầu; máy mới thì `down -v` rồi `up` lại |
-| Đổi `SESSION_SECRET` xong mất kết nối NCC | `ENCRYPTION_KEY` để trống nên suy từ session | Luôn đặt `ENCRYPTION_KEY` ngay ngày đầu |
+| Triệu chứng                                        | Nguyên nhân hay gặp                                                          | Cách sửa nhanh                                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Can't reach database server (P1001)`              | Viết `localhost` thay vì `127.0.0.1`, hoặc sai mật khẩu trong `DATABASE_URL` | Sửa URL, `docker compose ps` xem postgres healthy                         |
+| Trang trắng / 502 sau khi cài nginx                | App chưa chạy hoặc sai cổng                                                  | `systemctl status digishop`, `curl -I http://127.0.0.1:3000`              |
+| Đăng nhập không được, log `RATE_LIMIT_UNAVAILABLE` | Redis chưa chạy hoặc thiếu `REDIS_URL`                                       | `docker compose ps`, kiểm tra `.env`                                      |
+| Chuyển khoản mà ví không tăng                      | Sai `SEPAY_WEBHOOK_SECRET`, webhook trả 503                                  | Xem log `journalctl -u digishop`, đối chiếu secret Dashboard SePay        |
+| `npm run build` bị kill (Out of memory)            | RAM 1 GB                                                                     | Thêm swap 2 GB hoặc nâng gói 2 GB+                                        |
+| `password authentication failed` khi migrate       | `DATABASE_URL` không khớp `POSTGRES_PASSWORD` đã khởi tạo volume             | Mật khẩu chỉ có hiệu lực lần `up` đầu; máy mới thì `down -v` rồi `up` lại |
+| Đổi `SESSION_SECRET` xong mất kết nối NCC          | `ENCRYPTION_KEY` để trống nên suy từ session                                 | Luôn đặt `ENCRYPTION_KEY` ngay ngày đầu                                   |
 
 ---
 
 ## 5. Đọc thêm
 
-| Muốn hiểu | Đọc file |
-|-----------|----------|
-| Từng lệnh chi tiết, hardening, backup, tuning | [HUONG_DAN_TRIEN_KHAI_PRODUCTION.md](HUONG_DAN_TRIEN_KHAI_PRODUCTION.md) |
-| Chạy thử trên máy cá nhân trước khi thuê VPS | [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md) |
-| Luồng mua hàng, tiền đi qua đâu, khi nào hoàn tiền | [LUONG_MUA_HANG.md](LUONG_MUA_HANG.md) |
-| Danh sách biến môi trường + ý nghĩa | [.env.example](.env.example) |
-| Kiến trúc, quyết định thiết kế | [PROJECT_ANALYSIS.md](PROJECT_ANALYSIS.md) · [BAO_CAO_DANH_GIA.md](BAO_CAO_DANH_GIA.md) |
+| Muốn hiểu                                          | Đọc file                                                                                |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Từng lệnh chi tiết, hardening, backup, tuning      | [HUONG_DAN_TRIEN_KHAI_PRODUCTION.md](HUONG_DAN_TRIEN_KHAI_PRODUCTION.md)                |
+| Chạy thử trên máy cá nhân trước khi thuê VPS       | [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md)                                            |
+| Luồng mua hàng, tiền đi qua đâu, khi nào hoàn tiền | [LUONG_MUA_HANG.md](LUONG_MUA_HANG.md)                                                  |
+| Danh sách biến môi trường + ý nghĩa                | [.env.example](.env.example)                                                            |
+| Kiến trúc, quyết định thiết kế                     | [PROJECT_ANALYSIS.md](PROJECT_ANALYSIS.md) · [BAO_CAO_DANH_GIA.md](BAO_CAO_DANH_GIA.md) |

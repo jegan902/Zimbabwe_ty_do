@@ -18,9 +18,9 @@ import {
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Điều Khoản Dịch Vụ | DIGISHOP",
+  title: "Điều Khoản Dịch Vụ | MKHDigital",
   description:
-    "Điều khoản và điều kiện sử dụng dịch vụ DIGISHOP - nền tảng mua bán tài khoản số tự động đa nhà cung cấp.",
+    "Điều khoản và điều kiện sử dụng dịch vụ MKHDigital - nền tảng mua bán tài khoản số tự động đa nhà cung cấp.",
 };
 
 const sections = [
@@ -31,7 +31,7 @@ const sections = [
     bg: "bg-blue-500/10",
     title: "1. Chấp nhận điều khoản",
     paragraphs: [
-      "Bằng cách truy cập và sử dụng DIGISHOP, bạn xác nhận rằng bạn đã đọc, hiểu và đồng ý tuân thủ các điều khoản dịch vụ này.",
+      "Bằng cách truy cập và sử dụng MKHDigital, bạn xác nhận rằng bạn đã đọc, hiểu và đồng ý tuân thủ các điều khoản dịch vụ này.",
       "Nếu bạn không đồng ý với bất kỳ điều khoản nào, bạn không được phép sử dụng dịch vụ của chúng tôi. Chúng tôi có quyền thay đổi điều khoản bất kỳ lúc nào và sẽ thông báo qua email hoặc thông báo trên trang web.",
       "Việc tiếp tục sử dụng dịch vụ sau khi điều khoản được cập nhật đồng nghĩa với việc bạn chấp nhận các điều khoản mới.",
     ],
@@ -43,9 +43,9 @@ const sections = [
     bg: "bg-violet-500/10",
     title: "2. Mô tả dịch vụ",
     paragraphs: [
-      "DIGISHOP là nền tảng trung gian kết nối người mua với các nhà cung cấp tài khoản số (tài khoản dịch vụ streaming, phần mềm, game, v.v.). Chúng tôi không tự sản xuất hay sở hữu các tài khoản được bán.",
+      "MKHDigital là nền tảng trung gian kết nối người mua với các nhà cung cấp tài khoản số (tài khoản dịch vụ streaming, phần mềm, game, v.v.). Chúng tôi không tự sản xuất hay sở hữu các tài khoản được bán.",
       "Hệ thống xử lý thanh toán qua ví nội bộ, kết nối API với nhà cung cấp và tự động bàn giao thông tin tài khoản ngay sau khi giao dịch thành công — không cần can thiệp thủ công.",
-      "DIGISHOP hoạt động 24/7, nhưng có thể tạm dừng để bảo trì hoặc khi nhà cung cấp gặp sự cố. Chúng tôi sẽ thông báo trước khi bảo trì nếu có thể.",
+      "MKHDigital hoạt động 24/7, nhưng có thể tạm dừng để bảo trì hoặc khi nhà cung cấp gặp sự cố. Chúng tôi sẽ thông báo trước khi bảo trì nếu có thể.",
     ],
   },
   {
@@ -67,8 +67,8 @@ const sections = [
     bg: "bg-amber-500/10",
     title: "4. Thanh toán & ví nội bộ",
     paragraphs: [
-      "Mọi giao dịch mua hàng trên DIGISHOP đều thực hiện qua ví nội bộ. Bạn cần nạp tiền trước vào ví trước khi mua hàng.",
-      "Tiền trong ví DIGISHOP không phải tiền gửi ngân hàng và không được bảo hiểm tiền gửi. Hạn mức nạp tối thiểu và tối đa có thể thay đổi theo thời gian.",
+      "Mọi giao dịch mua hàng trên MKHDigital đều thực hiện qua ví nội bộ. Bạn cần nạp tiền trước vào ví trước khi mua hàng.",
+      "Tiền trong ví MKHDigital không phải tiền gửi ngân hàng và không được bảo hiểm tiền gửi. Hạn mức nạp tối thiểu và tối đa có thể thay đổi theo thời gian.",
       "Số tiền trong ví có thể được rút lại trong một số trường hợp đặc biệt theo yêu cầu — vui lòng liên hệ hỗ trợ. Chúng tôi không chịu trách nhiệm cho các khoản tiền nạp sai tài khoản hoặc sai nội dung chuyển khoản.",
     ],
   },
@@ -85,7 +85,7 @@ const sections = [
       "Resell tài khoản mua được với mục đích thương mại mà không có sự cho phép",
       "Spam, quấy rối hoặc lạm dụng hệ thống hỗ trợ",
       "Tạo nhiều tài khoản để hưởng lợi từ các chương trình ưu đãi",
-      "Reverse engineering, dịch ngược hoặc sao chép hệ thống DIGISHOP",
+      "Reverse engineering, dịch ngược hoặc sao chép hệ thống MKHDigital",
     ],
   },
   {
@@ -95,7 +95,7 @@ const sections = [
     bg: "bg-orange-500/10",
     title: "6. Chính sách hoàn tiền",
     paragraphs: [
-      "Khi đơn hàng thất bại do lỗi hệ thống hoặc nhà cung cấp, tiền sẽ được hoàn tự động vào ví DIGISHOP của bạn trong tối đa 15 phút.",
+      "Khi đơn hàng thất bại do lỗi hệ thống hoặc nhà cung cấp, tiền sẽ được hoàn tự động vào ví MKHDigital của bạn trong tối đa 15 phút.",
       "Chúng tôi không hoàn tiền trong trường hợp: thông tin tài khoản đã bàn giao nhưng bạn không dùng được do vấn đề từ phía dịch vụ đích (ví dụ: tài khoản bị nhà phát triển xóa), hoặc bạn đã thay đổi mật khẩu làm mất quyền truy cập.",
       "Khiếu nại liên quan đến chất lượng sản phẩm cần được gửi trong vòng 24 giờ sau khi mua. Sau thời gian này, chúng tôi không đảm bảo xử lý được khiếu nại.",
     ],
@@ -107,8 +107,8 @@ const sections = [
     bg: "bg-indigo-500/10",
     title: "7. Giới hạn trách nhiệm",
     paragraphs: [
-      "DIGISHOP là nền tảng trung gian. Chúng tôi không chịu trách nhiệm về chất lượng, tính khả dụng hoặc nội dung của các tài khoản do nhà cung cấp bên thứ ba cung cấp.",
-      "Chúng tôi không đảm bảo dịch vụ hoạt động liên tục, không có lỗi. Trách nhiệm tối đa của DIGISHOP trong bất kỳ trường hợp nào không vượt quá số tiền bạn đã thanh toán cho giao dịch liên quan.",
+      "MKHDigital là nền tảng trung gian. Chúng tôi không chịu trách nhiệm về chất lượng, tính khả dụng hoặc nội dung của các tài khoản do nhà cung cấp bên thứ ba cung cấp.",
+      "Chúng tôi không đảm bảo dịch vụ hoạt động liên tục, không có lỗi. Trách nhiệm tối đa của MKHDigital trong bất kỳ trường hợp nào không vượt quá số tiền bạn đã thanh toán cho giao dịch liên quan.",
       "Chúng tôi không chịu trách nhiệm cho bất kỳ thiệt hại gián tiếp, đặc biệt hoặc ngẫu nhiên nào phát sinh từ việc sử dụng hoặc không thể sử dụng dịch vụ.",
     ],
   },
@@ -139,7 +139,7 @@ export default function DieuKhoanDichVuPage() {
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-foreground leading-tight">
             Điều Khoản Sử Dụng{" "}
             <span className="text-indigo-600 dark:text-indigo-400">
-              DIGISHOP
+              MKHDigital
             </span>
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
@@ -231,9 +231,9 @@ export default function DieuKhoanDichVuPage() {
           <div className="space-y-1">
             <h3 className="font-bold text-sm">Liên hệ</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Mọi câu hỏi liên quan đến Điều khoản Dịch vụ, vui lòng liên hệ
-              với chúng tôi qua email hỗ trợ hoặc fanpage. Chúng tôi cam kết
-              phản hồi trong vòng 24–48 giờ làm việc.
+              Mọi câu hỏi liên quan đến Điều khoản Dịch vụ, vui lòng liên hệ với
+              chúng tôi qua email hỗ trợ hoặc fanpage. Chúng tôi cam kết phản
+              hồi trong vòng 24–48 giờ làm việc.
             </p>
           </div>
         </div>
@@ -243,10 +243,12 @@ export default function DieuKhoanDichVuPage() {
       <section className="border-t bg-gradient-to-b from-muted/30 to-background py-14">
         <div className="container mx-auto px-4 sm:px-8 text-center max-w-xl space-y-5">
           <Mail className="h-10 w-10 text-indigo-500 mx-auto" />
-          <h2 className="text-xl font-black">Đọc thêm chính sách của chúng tôi</h2>
+          <h2 className="text-xl font-black">
+            Đọc thêm chính sách của chúng tôi
+          </h2>
           <p className="text-sm text-muted-foreground">
             Cùng với Điều khoản Dịch vụ, hãy đọc thêm Chính sách Bảo mật và
-            Hướng dẫn Mua hàng để hiểu đầy đủ về cách DIGISHOP vận hành.
+            Hướng dẫn Mua hàng để hiểu đầy đủ về cách MKHDigital vận hành.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button asChild className="font-bold gap-1.5">

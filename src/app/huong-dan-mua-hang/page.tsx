@@ -17,9 +17,9 @@ import {
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Hướng Dẫn Mua Hàng | DIGISHOP",
+  title: "Hướng Dẫn Mua Hàng | MKHDigital",
   description:
-    "Hướng dẫn chi tiết từng bước cách mua tài khoản số trên DIGISHOP: đăng ký, nạp tiền, đặt hàng và nhận tài khoản tự động tức thì.",
+    "Hướng dẫn chi tiết từng bước cách mua tài khoản số trên MKHDigital: đăng ký, nạp tiền, đặt hàng và nhận tài khoản tự động tức thì.",
 };
 
 const steps = [
@@ -44,7 +44,7 @@ const steps = [
     bg: "bg-emerald-500/10",
     num: "02",
     title: "Nạp tiền vào ví",
-    desc: "DIGISHOP sử dụng hệ thống ví nội bộ. Bạn cần nạp tiền vào ví trước khi mua hàng. Chúng tôi hỗ trợ chuyển khoản ngân hàng qua mã QR (SePay tự động).",
+    desc: "MKHDigital sử dụng hệ thống ví nội bộ. Bạn cần nạp tiền vào ví trước khi mua hàng. Chúng tôi hỗ trợ chuyển khoản ngân hàng qua mã QR (SePay tự động).",
     sub: [
       "Vào trang Nạp tiền tại mục Ví của tôi",
       "Chọn số tiền muốn nạp",
@@ -105,7 +105,7 @@ const faqs = [
     a: "Chính sách hoàn tiền tùy từng loại sản phẩm và do nhà cung cấp quy định. Vui lòng đọc mô tả sản phẩm trước khi mua và liên hệ hỗ trợ nếu có vấn đề.",
   },
   {
-    q: "DIGISHOP có hỗ trợ mua số lượng lớn / API không?",
+    q: "MKHDigital có hỗ trợ mua số lượng lớn / API không?",
     a: "Có. Bạn có thể mua nhiều hơn 1 đơn vị cho cùng một sản phẩm trong một lần đặt. Nếu cần đặt hàng API tự động với số lượng lớn, vui lòng xem tài liệu API của chúng tôi.",
   },
 ];
